@@ -61,7 +61,7 @@ function deckHTML(){
   const shelf=[0,1].map(i=>V.shelf[i]!=null?`<span class="sw ${ui.aim&&ui.aim.t==='swap'&&ui.aim.i===i?'aim':''}" data-act="swap" data-i="${i}">${die(V.shelf[i],'on')}</span>`:hole()).join('');
   return `<div class="gauges">${windHTML()}${driftHTML()}</div><div class="sts">
    ${station('w','Wings',slot(V.wing.A,'A')+'<em>+</em>'+slot(V.wing.B,'B'),'make '+V.wind.join(' to '),'must')}
-   ${station('p','Props',slot(V.prop.A,'A')+'<em>−</em>'+slot(V.prop.B,'B'),lastBell?`gap 0–${R.calm} to land`:'gap 0: 0, 1–3: 1, 4+: 2','must')}
+   ${station('p','Props',slot(V.prop.A,'A')+'<em>−</em>'+slot(V.prop.B,'B'),lastBell?`to land: ${R.calm} apart or less`:'1–3 apart: go 1. 4+: go 2','must')}
    ${station('l','Lamps',Array.from({length:E.lamps(V,'A')},(_,i)=>slot(A[i],'A')).join('')+Array.from({length:E.lamps(V,'B')},(_,i)=>slot(B[i],'B')).join(''),`${sig('l')}1–2 ${sig('m')}3–4 ${sig('h')}5–6`)}
    ${station('h','Shelf',shelf,'')}
    ${station('f','Floats',fl,'','A wide')}${station('s','Straps',sr,'','B wide')}</div>${handHTML()}`; }
