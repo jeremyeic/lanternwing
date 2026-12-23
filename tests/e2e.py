@@ -91,6 +91,30 @@ def t_one_device(b):
     a = Dev(b, 'One'); a.tap('[data-act=local]'); a.tap('[data-act=roll]'); a.wait('!X.playing&&X.S.phase==="play"'); check('dice stay hidden on a shared device', a.leaks() == 0); a.tap('[data-act=peek]'); check('until you ask, and only yours', a.p.locator('.mine .die:not(.back)').count() == 4 and a.p.locator('.theirs .die:not(.back)').count() == 0)
     a.tap('.mine .die'); a.tap('.st-w'); check('placing asks first', a.ev('X.G.moves.length') == 1 and a.p.locator('[data-act=placeit]').count() == 1); a.tap('[data-act=placeit]'); a.wait('!X.playing'); check('then the next player’s dice are hidden', a.ev('X.G.moves.length') == 2 and a.leaks() == 0)
     a.tap('[data-act=peek]'); d = a.p.locator('.mine .die').first.bounding_box(); s = a.p.locator('.st-w').bounding_box(); m = a.p.mouse; m.move(d['x'] + 20, d['y'] + 20); m.down(); m.move(d['x'] + 40, d['y'] - 40, steps=4); m.move(s['x'] + 60, s['y'] + 50, steps=6); m.up(); a.wait('!X.playing'); check('a die can be dragged into place', a.ev('X.S.wing.B!=null'), a.ev('X.G.moves')); check('the dragged picture is gone', a.p.locator('.ghost').count() == 0)
+def t_taps(b):
+    """Whole flights on one device by tapping only: what lights up is what the rules allow, on every turn."""
+    import random; rnd = random.Random(int(os.environ.get('SEED', '7'))); tot = 0; ends = {}
+    for route in os.environ.get('ROUTES', 'aeghil'):
+        a = Dev(b, 'Taps ' + route, '{"fast":true,"route":"' + route + '"}'); a.tap('[data-act=local]'); check(f'route {route} opens', a.ev('X.S.route') == route)
+        for _ in range(140):
+            if not a.wait('!X.playing', 15): check('the page settles', False); break
+            if a.ev('!!X.S.over'): break
+            if a.ev('X.S.phase') == 'talk': a.tap('#deck [data-act=roll]'); continue
+            if a.p.locator('[data-act=peek]').count(): a.tap('[data-act=peek]')
+            for i in rnd.sample(range(4), 4):
+                if not a.p.locator(f'.mine .die[data-d="{i}"]').count(): continue
+                if a.ev('X.ui.sel') != i: a.p.locator(f'.mine .die[data-d="{i}"]').click()
+                lit = a.ev("[...document.querySelectorAll('[data-act=st]')].filter(e=>e.classList.contains('can')||e.classList.contains('over')&&!e.classList.contains('off')).map(e=>e.dataset.s).sort().join('')")
+                ok = a.ev(f"[...new Set(X.E.legal(X.S).filter(m=>m.t==='put'&&(D=>D[m.d]===D[{i}])(X.S.dice[X.S.cur])).map(m=>m.s))].sort().join('')")
+                if lit != ok: check(f'lit places are the legal ones (route {route}, bell {a.ev("X.S.bell")+1})', False, (i, lit, ok)); return
+                tot += 1
+                if ok: break
+            n = a.ev('X.G.moves.length'); good = a.ev("(m=>m&&m.t==='put'?[m.d,m.s]:null)(X.AI.choose(X.S,0))"); pick = good if good and rnd.random() < .75 else [a.ev('X.ui.sel'), rnd.choice(ok)]
+            if a.ev('X.ui.sel') != pick[0]: a.p.locator(f'.mine .die[data-d="{pick[0]}"]').click()
+            a.p.locator(f'[data-act=st][data-s={pick[1]}]').first.click(position={'x': 12, 'y': 12}); a.tap('[data-act=placeit]')
+            if not a.wait(f'X.G.moves.length==={n}+1', 5): check('the tap placed the die', False, (pick, a.p.inner_text('#ltoast'))); return
+        how = a.ev('X.S.over&&X.S.over.how'); ends[how] = ends.get(how, 0) + 1; check(f'route {route}: flown to the end by taps ({how})', a.wait('document.querySelector(".fin")')); a.ctx.close()
+    check(f'{tot} dice checked against the rules, endings {ends}', tot > 60, tot)
 with sync_playwright() as p:
     b = p.chromium.launch(channel='chrome'); want = sys.argv[1:]
     for n, f in list(globals().items()):

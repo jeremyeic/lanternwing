@@ -22,3 +22,8 @@ input{width:100%;min-height:46px;border-radius:12px;border:1.5px solid var(--lin
 @media (min-width:700px) and (orientation:landscape){#deck{position:absolute;right:16px;bottom:16px;width:44%;max-width:540px;border-radius:22px;display:flex;flex-direction:column;justify-content:center}#sky{padding-right:calc(min(44%,540px) + 28px)}}
 @media (min-width:700px){.st{min-height:84px;padding:10px 12px}.die,.hole,.gone{width:38px;height:38px}.wide .die,.wide .hole{width:36px;height:36px}.mine .die,.mine .gone{width:60px;height:60px}.sn{font-size:14px}.sh{font-size:16px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* the sky behind the title can be pale: keep the words readable on it */
+.in-game #top{position:relative}.in-game #top:before{content:'';position:absolute;inset:0 0 -34px;background:linear-gradient(#0c1428b8,#0c142866 55%,#0c142800);z-index:-1;pointer-events:none}.bells i{background:#ffffff40}.bells .done{background:#ffffffa6}
+.in-home #home:before{content:'';position:fixed;left:0;right:0;top:0;height:230px;background:linear-gradient(#0c142880,#0c142800);z-index:-1;pointer-events:none}
+@media (max-width:380px){.wind{gap:4px}.wind .now{padding:2px 5px}.gauges{gap:6px}.drift i{width:9px}}
+@media (max-height:700px){#sky{padding-bottom:5px}#say span{font-size:14px;padding:5px 12px;border-radius:12px}}
