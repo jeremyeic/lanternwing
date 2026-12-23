@@ -64,7 +64,7 @@ function lessonAllows(a){ const s=lstep(), w=s&&s.want, D=S.dice[S.cur]; if(w&&w
 let lesT=0; function lessonTick(){ clearTimeout(lesT); const l=G.lesson, g=G; if(!l.go) return; if(l.q.length){ lesT=setTimeout(()=>{ if(G===g&&!ui.home&&!playing) commit(P.encode(l.q.shift()),false); },900*(prefs.fast?.5:1)); return; } l.go=false; if(l.i<LSN[l.n].steps.length-1) l.i++; else { prefs.seen.lesson=1; savePrefs(); l.end=true; } render(); }
 const lessonHTML=()=>{ const l=G.lesson, s=lstep(), n=LSN[l.n].steps.length; return `<div class="les"><p>${s.say}</p><div><small>${l.i+1} of ${n}</small>${l.end||l.i===n-1&&!s.want?btn('lesend',LSN[l.n+1]?'Next lesson':'Done','','main'):s.want?'':btn('lesnext','Next','','main',l.go?'disabled':'')}</div></div>`; };
 const AT={roll:'[data-act=roll]',wind:'.wind',reach:'#marks',shelf:'.st-h',dice:'.dice.mine',o:'.btn.over'};
-function lessonRing(){ document.querySelectorAll('.ring').forEach(e=>e.classList.remove('ring')); const s=!playing&&!ui.home&&lstep(); put('lesson',s?lessonHTML():''); if(s&&s.at&&!G.lesson.go){ const e=$(AT[s.at]||'.st-'+s.at); if(e) e.classList.add('ring'); } }
+function lessonRing(){ document.querySelectorAll('.ring').forEach(e=>e.classList.remove('ring')); const s=!playing&&!ui.home&&lstep(); put('lesson',s?lessonHTML():''); $('#sky').classList.toggle('teach',!!s&&!ui.aim&&ui.sel==null); if(s&&s.at&&!G.lesson.go){ const e=$(AT[s.at]||'.st-'+s.at); if(e) e.classList.add('ring'); } }
 
 // ---------- saved games ----------
 function summarize(g,s){ try{ s=s||P.replay(g); }catch(_){ return; } const R=E.routeOf(g.route); g.done=!!s.over; g.sum=!g.known?'Waiting for the invite':`${R.name}. ${s.over?s.over.ok?'Home safe':LOST[s.over.how]:`Bell ${s.bell+1} of ${E.bells(s)}`}`; }
@@ -170,7 +170,7 @@ document.addEventListener('pointerup',drop); document.addEventListener('pointerc
 let touchT=0; document.addEventListener('touchend',e=>{ const n=Date.now(); if(n-touchT<320&&!e.target.closest('input,button')) e.preventDefault(); touchT=n; },{passive:false});
 
 // ---------- start ----------
-window.__LW={get G(){ return G; },get S(){ return S; },get V(){ return V; },get playing(){ return playing; },get games(){ return games; },onText,NET,SND,P,E,AI,act,canAct,tableMay,sees,prefs,ui,jump:()=>jump(S)};
+window.__LW={get G(){ return G; },get S(){ return S; },get V(){ return V; },get playing(){ return playing; },get games(){ return games; },onText,NET,SND,P,E,AI,act,canAct,tableMay,sees,prefs,ui,lstep,jump:()=>jump(S)};
 try{ SX.init(); SX.on(prefs.fx); SX.musicOn(prefs.music); }catch(_){} try{ WD.init($('#world'),{gfx:prefs.gfx,still:RM}); }catch(e){ console.warn(e); }
 addEventListener('resize',()=>{ WD.resize(); if(V&&!ui.home) requestAnimationFrame(drawMarks); }); setInterval(()=>{ if(V&&!ui.home&&!document.hidden) drawMarks(); },250); document.addEventListener('visibilitychange',()=>WD.pause(document.hidden));
 if('serviceWorker' in navigator&&/^https?:/.test(location.protocol)&&!NEAR.on) navigator.serviceWorker.register('sw.js').catch(()=>{});

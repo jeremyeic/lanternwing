@@ -91,6 +91,24 @@ def t_one_device(b):
     a = Dev(b, 'One'); a.tap('[data-act=local]'); a.tap('[data-act=roll]'); a.wait('!X.playing&&X.S.phase==="play"'); check('dice stay hidden on a shared device', a.leaks() == 0); a.tap('[data-act=peek]'); check('until you ask, and only yours', a.p.locator('.mine .die:not(.back)').count() == 4 and a.p.locator('.theirs .die:not(.back)').count() == 0)
     a.tap('.mine .die'); a.tap('.st-w'); check('placing asks first', a.ev('X.G.moves.length') == 1 and a.p.locator('[data-act=placeit]').count() == 1); a.tap('[data-act=placeit]'); a.wait('!X.playing'); check('then the next player’s dice are hidden', a.ev('X.G.moves.length') == 2 and a.leaks() == 0)
     a.tap('[data-act=peek]'); d = a.p.locator('.mine .die').first.bounding_box(); s = a.p.locator('.st-w').bounding_box(); m = a.p.mouse; m.move(d['x'] + 20, d['y'] + 20); m.down(); m.move(d['x'] + 40, d['y'] - 40, steps=4); m.move(s['x'] + 60, s['y'] + 50, steps=6); m.up(); a.wait('!X.playing'); check('a die can be dragged into place', a.ev('X.S.wing.B!=null'), a.ev('X.G.moves')); check('the dragged picture is gone', a.p.locator('.ghost').count() == 0)
+def t_lessons(b):
+    """Every lesson from the first card to the last, by taps: the driver only does what the card asks."""
+    a = Dev(b, 'Learner'); a.tap('[data-act=lesson]'); n = seen = 0; last = None; busy = '!!(X.playing||X.G&&X.G.lesson&&X.G.lesson.go)'
+    for _ in range(400):
+        if a.ev('X.ui.home'): break
+        if a.ev(busy): time.sleep(.08); continue
+        k = a.ev('[X.G.lesson.n,X.G.lesson.i]')
+        if k != last: last = k; seen += 1; n = 0
+        n += 1
+        if n > 40: check(f'lesson step {k} can be finished', False, a.p.inner_text('#lesson')); return
+        if a.p.locator('#lesson [data-act=lesend]').count(): a.tap('#lesson [data-act=lesend]'); continue
+        w = a.ev('(s=>s&&s.want)(X.lstep())')
+        if not w: a.tap('#lesson [data-act=lesnext]')
+        elif w['t'] == 'roll': a.tap('#deck [data-act=roll]')
+        else:
+            a.tap(f'.mine .die[data-d="{w["d"]}"]'); a.p.locator(f'[data-act=st][data-s={w["s"]}]' if w['t'] == 'put' else f'[data-act=swap][data-i="{w["i"]}"]').first.click(); a.tap('[data-act=placeit]')
+        time.sleep(.05)
+    check(f'all three lessons play through to home ({seen} steps)', a.ev('X.ui.home') and seen > 30, seen); check('and Learn to fly makes way on the home screen', a.p.locator('[data-act=lesson]').count() == 0); check('lessons don’t count in the logbook or the list of flights', a.ev('Object.keys(X.games).length') == 0 and a.ev('localStorage.getItem("lanternwing.book")') in (None, '{}'))
 def t_taps(b):
     """Whole flights on one device by tapping only: what lights up is what the rules allow, on every turn."""
     import random; rnd = random.Random(int(os.environ.get('SEED', '7'))); tot = 0; ends = {}

@@ -27,3 +27,4 @@ input{width:100%;min-height:46px;border-radius:12px;border:1.5px solid var(--lin
 .in-home #home:before{content:'';position:fixed;left:0;right:0;top:0;height:230px;background:linear-gradient(#0c142880,#0c142800);z-index:-1;pointer-events:none}
 @media (max-width:380px){.wind{gap:4px}.wind .now{padding:2px 5px}.gauges{gap:6px}.drift i{width:9px}}
 @media (max-height:700px){#sky{padding-bottom:5px}#say span{font-size:14px;padding:5px 12px;border-radius:12px}}
+#sky.teach #say{display:none}

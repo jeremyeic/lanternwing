@@ -68,7 +68,7 @@ let aiT=0;
 function after(){                                         // things that wait until the boat is still
   if(!S||ui.home||playing||V!==S) return;
   SX.music(S.over?null:S.bell===E.bells(S)-1?'last':'flight');
-  if(S.over){ if(!G.lesson&&!G.booked){ G.booked=true; const b=book[S.route]=book[S.route]||{n:0,home:0}; b.n++; if(S.over.ok) b.home++; LS.set('book',book); saveStore(); } if(ui.overSeen!==G.gid&&!G.lesson){ ui.over=true; renderLayer(); } return; }
+  if(S.over){ if(G.lesson){ lessonTick(); return; } if(!G.booked){ G.booked=true; const b=book[S.route]=book[S.route]||{n:0,home:0}; b.n++; if(S.over.ok) b.home++; LS.set('book',book); saveStore(); } if(ui.overSeen!==G.gid){ ui.over=true; renderLayer(); } return; }
   if(G.lesson){ lessonTick(); return; }
   clearTimeout(aiT);
   if(G.ai&&S.phase==='play'&&S.cur===G.ai.seat){ const g=G,s=S; aiT=setTimeout(()=>{ if(G===g&&S===s&&!ui.home) commit(P.encode(AI.choose(S,g.ai.level)),false); },(RM?500:900)*(prefs.fast?.5:1)); }
