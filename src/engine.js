@@ -101,7 +101,7 @@ function why(S,a){                                       // '' when the action i
   if(a.t==='roll') return S.phase==='talk'?'':'The dice are already out';
   if(S.phase!=='play') return 'Roll the dice first';
   const w=S.cur, v=S.dice[w][a.d]; if(v==null) return 'That die has been used';
-  if(a.t==='swap') return S.swapped[w]?'One swap a bell':S.shelf[a.i]==null?'Nothing there to swap':'';
+  if(a.t==='swap') return S.swapped[w]?'One swap a bell':S.shelf[a.i]==null?'Nothing there to swap':S.shelf[a.i]===v?'That’s the same number':'';
   if(a.t!=='put') return 'Unknown move';
   if(a.s==='w') return S.wing[w]==null?'':'Your wing is set';
   if(a.s==='p') return S.prop[w]==null?'':'Your prop is set';

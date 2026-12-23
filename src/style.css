@@ -28,3 +28,4 @@ input{width:100%;min-height:46px;border-radius:12px;border:1.5px solid var(--lin
 @media (max-width:380px){.wind{gap:4px}.wind .now{padding:2px 5px}.gauges{gap:6px}.drift i{width:9px}}
 @media (max-height:700px){#sky{padding-bottom:5px}#say span{font-size:14px;padding:5px 12px;border-radius:12px}}
 #sky.teach #say{display:none}
+#marks.ring{outline:0!important;animation:none}#marks.ring .mk{outline:2px solid #fff;outline-offset:1px;animation:ring 1.2s infinite}
