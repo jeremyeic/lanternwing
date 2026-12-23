@@ -27,7 +27,9 @@ const quick = () => !isNet()||isTable()||!G.net.sound?'':`<button class="ib" dat
 function topHTML(){ const R=E.routeOf(V.route), n=E.bells(V);
   return `<button class="ib" data-act="menu" aria-label="Menu">${ic('menu')}</button><div class="ttl"><b>${esc(R.name)}</b><span>${modeLabel()}${R.tw.length?' · '+twists(R):''}</span></div>${quick()}${linkDot()}<div class="bells" aria-label="Bell ${Math.min(n,V.bell+1)} of ${n}">${Array.from({length:n},(_,i)=>`<i class="${i<V.bell?'done':i===V.bell?'now':''}"></i>`).join('')}</div>`; }
 // On a phone held sideways the scene goes in the space beside the panel; the scene looks after every other shape itself.
-let frameK=''; function fitScene(){ if(!WD.frame) return; const d=$('#deck').getBoundingClientRect(), side=V&&!ui.home&&innerWidth>innerHeight&&innerHeight<=500, k=side?Math.round(d.left)+'x'+innerHeight:''; if(k===frameK) return; frameK=k; WD.frame(side?{x:0,y:0,w:d.left,h:innerHeight}:null); }
+let frameK=''; function fitScene(){ if(!WD.frame) return; const d=$('#deck').getBoundingClientRect(), side=V&&!ui.home&&innerWidth>innerHeight&&innerHeight<=500, k=side?Math.round(d.left)+'x'+innerHeight:''; if(k===frameK) return; frameK=k; const m=$('#top').getBoundingClientRect(), x=side?parseFloat(getComputedStyle($('#top')).paddingLeft)-12:0; WD.frame(side?{x,y:m.bottom-12,w:d.left-x,h:innerHeight-m.bottom+12}:null); }
+// When an iPhone turns, Safari keeps the old heights of the wrapped rows in the panel. Taking them out and putting them back makes it measure again.
+function remeasure(){ const s=$('.sts'); if(!s) return; s.style.display='none'; void s.offsetHeight; s.style.display=''; }
 function drawMarks(){                                     // which boats are where, over the scene
   let h=''; for(let r=V.pos;r<V.boats.length;r++){ const at=WD.reachAt(r,true); if(!at) continue; const b=[...V.boats[r]], end=r===V.boats.length-1;
     if(b.length||end||r===V.pos) h+=`<div class="mk ${end?'end':''} ${r===V.pos?'me':''}" style="left:${Math.round(at.x)}px;top:${Math.round(at.y)}px">${b.map(sig).join('')}<b>${r===V.pos&&!end?'':end?'Lagoon':r}</b></div>`; }
