@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Lanternwing end to end: real pages in Chrome, tests/mock_relay.py standing in for the relay. e2e.py [test names]"""
-import os, sys, threading, time
+import os, shutil, struct, sys, tempfile, threading, time
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
@@ -79,6 +79,30 @@ def t_alerts(b):
         if a.ev('X.S.cur!=="A"||!!X.S.over'): break
         a.ev('X.act(X.AI.choose(X.S,0))')
     time.sleep(1); al = RELAY.alerts[n:]; check('an alert once they’ve left', len(al) == 1 and al[0]['topic'].startswith('lanternwing-turn-'), al); u = al[0].get('click', '') if al else ''; c.open(u[u.index('?'):] if '?' in u else ''); check('its link opens the flight', c.wait('X.G&&X.G.gid==="' + code + '"') and settle(a, c))
+def wav(path, chunks, page=None):
+    """Real chirps, as a file for Chrome's fake microphone: half a second of quiet before each."""
+    out = [0.0] * 48000
+    for t in chunks: out += [0.0] * 24000 + page.evaluate("""async t => { const gg=await ggwave_factory(), p=gg.getDefaultParameters(); p.sampleRateInp=p.sampleRateOut=48000; const i=gg.init(p), w=gg.encode(i,t,gg.ProtocolId.GGWAVE_PROTOCOL_ULTRASOUND_FAST,50); return Array.from(new Float32Array(w.buffer.slice(w.byteOffset,w.byteOffset+w.byteLength))); }""", t)
+    d = b''.join(struct.pack('<h', int(max(-1, min(1, x)) * 32767)) for x in out + [0.0] * 48000)
+    open(path, 'wb').write(b'RIFF' + struct.pack('<I', 36 + len(d)) + b'WAVEfmt ' + struct.pack('<IHHIIHH', 16, 1, 1, 48000, 96000, 2, 16) + b'data' + struct.pack('<I', len(d)) + d)
+class Ear(Dev):
+    """A device whose microphone hears a file. What it chirps is kept in window.__sndLog."""
+    def __init__(s, name, folder, hears, prefs='{"fast":true}'):
+        s.name = name; s.ctx = PW.chromium.launch_persistent_context(folder, channel='chrome', headless=True, viewport={'width': 393, 'height': 852}, service_workers='block', reduced_motion='reduce', permissions=['microphone'],
+            args=['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-audio-capture=' + hears, '--autoplay-policy=no-user-gesture-required'])
+        s.ctx.add_init_script("window.__sndLog=[]; if(!localStorage.getItem('lanternwing.prefs')) localStorage.setItem('lanternwing.prefs','" + prefs + "')"); s.open()
+    def said(s, n): return s.p.evaluate('window.__sndLog') if s.wait(f'window.__sndLog.length>={n}&&!X.SND.sending&&!X.SND.queued', 60) else []
+def t_sound(b):
+    """By sound, with no internet: a route of your own, so the invite needs its two route lines to arrive first."""
+    tmp = tempfile.mkdtemp(prefix='lw-snd-'); f = lambda n: os.path.join(tmp, n); wav(f('quiet.wav'), [])
+    try:
+        made = Dev(b, 'x').ev('(()=>{const R=X.E.routeOf("e");return X.E.routeCode({wind:R.wind,boats:R.boats,calm:R.calm,tw:["fog"]})})()')
+        a = Ear('SoundA', f('A'), f('quiet.wav'), '{"fast":true,"route":"' + made + '"}'); a.p.fill('#myname', 'Ann'); a.tap('[data-act=soundsheet]'); a.tap('[data-act=hostsnd]'); check('hosting by sound starts', a.wait('X.G&&X.SND.started', 20) and a.ev('X.G.route') == made); a.tap('#lsheet .x')
+        a.tap('#deck [data-act=roll]'); a.wait('!X.playing&&X.S.phase==="play"'); a.ev('X.act(X.AI.choose(X.S,0))'); a.wait('!X.playing'); said = a.said(3); n, h = a.ev('X.G.moves.length'), a.ev('X.P.stateHash(X.S)'); check('it chirps the route, the invite and the moves', len(said) >= 3, said); wav(f('toB.wav'), said, a.p); a.ctx.close()
+        c = Ear('SoundB', f('B'), f('toB.wav')); c.p.fill('#myname', 'Ben'); c.tap('[data-act=soundsheet]'); c.tap('[data-act=joinsnd]'); check('the other device joins from the chirps alone, on the same route', c.wait(f'X.G&&X.G.moves.length>={n}', 90) and c.ev('X.P.stateHash(X.S)') == h and c.ev('X.G.route') == made, c.ev('[X.G&&X.G.moves,X.G&&X.G.route]'))
+        c.wait('!X.playing&&X.canAct()'); c.ev('X.act(X.AI.choose(X.S,0))'); n += 1; h = c.ev('X.P.stateHash(X.S)'); said = c.said(1); check('the top bar can chirp again', c.p.locator('[data-act=qresend]').count() == 1); wav(f('toA.wav'), said, c.p); c.ctx.close()
+        a = Ear('SoundA', f('A'), f('toA.wav')); check('reopening offers to turn sound on', a.p.locator('[data-act=soundon]').count() == 1); a.tap('[data-act=soundon]'); check('the host hears the answer', a.wait(f'X.G.moves.length>={n}', 60) and a.ev('X.P.stateHash(X.S)') == h, a.ev('X.G.moves')); check('and who it is', a.ev('X.G.names.B') == 'Ben', a.ev('X.G.names')); a.ctx.close()
+    finally: shutil.rmtree(tmp, ignore_errors=True)
 def t_solo(b):
     for seat in 'AB':
         a = Dev(b, 'Solo'); a.tap(f'[data-act=hseat][data-s={seat}]'); a.tap('[data-act=solosheet]'); a.tap('[data-act=solo][data-l="0"]')
@@ -134,7 +158,7 @@ def t_taps(b):
         how = a.ev('X.S.over&&X.S.over.how'); ends[how] = ends.get(how, 0) + 1; check(f'route {route}: flown to the end by taps ({how})', a.wait('document.querySelector(".fin")')); a.ctx.close()
     check(f'{tot} dice checked against the rules, endings {ends}', tot > 60, tot)
 with sync_playwright() as p:
-    b = p.chromium.launch(channel='chrome'); want = sys.argv[1:]
+    PW = p; b = p.chromium.launch(channel='chrome'); want = sys.argv[1:]
     for n, f in list(globals().items()):
         if n.startswith('t_') and (not want or n[2:] in want):
             print('--', n[2:]); 

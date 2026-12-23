@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Lanternwing">
-<meta name="build" content="20261223-1206-ca268b96">
+<meta name="build" content="20261223-1220-609054a6">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -2458,8 +2458,10 @@ function render(){
 }
 const modeLabel = () => G.table?'Table':G.lesson?'Lesson':G.ai?'With the computer':G.role==='local'?'One device':watching()?'Watching':NEAR.has(G.gid)?'Nearby':'Two devices';
 function linkDot(){ if(!isNet()) return ''; const near=NEAR.has(G.gid), st=near?NEAR.status:G.net.internet?NET.status:'off', ok=st==='online'||G.net.sound&&SND.started; return `<button class="dot ${ok?'on':'warn'}" data-act="link" aria-label="Connection: ${ok?'connected':'not connected'}"><i></i></button>`; }
+// Playing by sound: chirp the last move again, or turn the microphone back on after the page was closed.
+const quick = () => !isNet()||isTable()||!G.net.sound?'':`<button class="ib" data-act="${SND.started?'qresend':'soundon'}" aria-label="${SND.started?'Chirp the last move again':'Turn sound on'}">${ic(SND.started?'again':'sound')}</button>`;
 function topHTML(){ const R=E.routeOf(V.route), n=E.bells(V);
-  return `<button class="ib" data-act="menu" aria-label="Menu">${ic('menu')}</button><div class="ttl"><b>${esc(R.name)}</b><span>${modeLabel()}${R.tw.length?' · '+twists(R):''}</span></div>${linkDot()}<div class="bells" aria-label="Bell ${Math.min(n,V.bell+1)} of ${n}">${Array.from({length:n},(_,i)=>`<i class="${i<V.bell?'done':i===V.bell?'now':''}"></i>`).join('')}</div>`; }
+  return `<button class="ib" data-act="menu" aria-label="Menu">${ic('menu')}</button><div class="ttl"><b>${esc(R.name)}</b><span>${modeLabel()}${R.tw.length?' · '+twists(R):''}</span></div>${quick()}${linkDot()}<div class="bells" aria-label="Bell ${Math.min(n,V.bell+1)} of ${n}">${Array.from({length:n},(_,i)=>`<i class="${i<V.bell?'done':i===V.bell?'now':''}"></i>`).join('')}</div>`; }
 function drawMarks(){                                     // which boats are where, over the scene
   let h=''; for(let r=V.pos;r<V.boats.length;r++){ const at=WD.reachAt(r,true); if(!at) continue; const b=[...V.boats[r]], end=r===V.boats.length-1;
     if(b.length||end||r===V.pos) h+=`<div class="mk ${end?'end':''} ${r===V.pos?'me':''}" style="left:${Math.round(at.x)}px;top:${Math.round(at.y)}px">${b.map(sig).join('')}<b>${r===V.pos&&!end?'':end?'Lagoon':r}</b></div>`; }
@@ -2660,6 +2662,7 @@ const DO={close:closeSheet,toastok:()=>{ ui.toastQ.shift(); nextToast(); },confi
   pref:d=>{ prefs[d.p]=!prefs[d.p]; savePrefs(); SX.on(prefs.fx); SX.musicOn(prefs.music); snd('tap'); render(); },gfx:d=>{ prefs.gfx=d.q; savePrefs(); WD.gfx(d.q); renderLayer(); },
   talert:()=>{ prefs.alerts=!prefs.alerts; savePrefs(); NEAR.alertsChanged(); if(isNet()){ const l=alertLine(); if(l) sendAll([l]); saveStore(); } renderLayer(); },acopy:()=>{ const t=ALERT.topic(alertId()); (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast('Copied'),()=>toast(esc(t))); },atest:()=>ALERT.push(alertId(),'Lanternwing: test','Turn alerts work.',location.origin+location.pathname).then(ok=>toast(ok?'Test sent':'Couldn’t send it')),
   tnet:()=>{ if(!isNet()||NEAR.has(G.gid)) return; G.net.internet=!G.net.internet; if(G.net.internet){ NET.connect(G.gid); NET.publish(G.gid,[...fullSync(),P.msgR(G)]); } else NET.disconnect(); saveStore(); render(); },tsnd:()=>{ if(!isNet()) return; if(G.net.sound){ G.net.sound=false; SND.stop(); SX.hold(false); saveStore(); render(); } else soundOn().then(ok=>{ if(ok){ G.net.sound=true; saveStore(); render(); } }); },
+  soundon:()=>soundOn().then(ok=>{ if(ok&&G) render(); }),qresend:()=>{ chirp(fullSync(Math.max(0,G.moves.length-1))); toast('Chirped again'); },
   resend:()=>{ if(G.net.internet) SYNC.force(G); if(G.net.sound&&SND.started) chirp(fullSync()); toast('Sent again'); },onephone:()=>{ G.oneSeat=G.mySeat; G.hadX=true; sendAll([P.msgX(G,G.mySeat)]); saveStore(); closeSheet(); render(); },twophones:()=>{ G.oneSeat=null; sendAll([P.msgY(G,G.mySeat)]); saveStore(); closeSheet(); render(); },
   rename:()=>{ G.names={A:P.cleanName($('#rnA').value)||'Player 1',B:P.cleanName($('#rnB').value)||'Player 2'}; decorate(S); V.names=S.names; LS.set('name2',G.names[opp(ui.hseat)]); saveStore(); closeSheet(); render(); },upseat:d=>{ ui.upSeat=d.s; renderLayer(); },upvia:d=>{ ui.upVia=d.v; renderLayer(); },
   upgo:()=>{ const via=ui.upVia||(NEAR.on?'nearby':'internet'), s=ui.upSeat||'A', f=()=>{ Object.assign(G,{role:'host',hostSeat:s,mySeat:s,net:{internet:via!=='sound',sound:via==='sound'},joined:false,oneSeat:null}); if(via==='nearby') NEAR.mark(G.gid,true); if(G.net.internet) NET.connect(G.gid); sendAll(fullSync()); saveStore(); render(); openSheet({k:'link'}); }; if(via==='sound') soundOn().then(ok=>ok&&f()); else f(); },

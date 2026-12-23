@@ -22,8 +22,10 @@ function render(){
 }
 const modeLabel = () => G.table?'Table':G.lesson?'Lesson':G.ai?'With the computer':G.role==='local'?'One device':watching()?'Watching':NEAR.has(G.gid)?'Nearby':'Two devices';
 function linkDot(){ if(!isNet()) return ''; const near=NEAR.has(G.gid), st=near?NEAR.status:G.net.internet?NET.status:'off', ok=st==='online'||G.net.sound&&SND.started; return `<button class="dot ${ok?'on':'warn'}" data-act="link" aria-label="Connection: ${ok?'connected':'not connected'}"><i></i></button>`; }
+// Playing by sound: chirp the last move again, or turn the microphone back on after the page was closed.
+const quick = () => !isNet()||isTable()||!G.net.sound?'':`<button class="ib" data-act="${SND.started?'qresend':'soundon'}" aria-label="${SND.started?'Chirp the last move again':'Turn sound on'}">${ic(SND.started?'again':'sound')}</button>`;
 function topHTML(){ const R=E.routeOf(V.route), n=E.bells(V);
-  return `<button class="ib" data-act="menu" aria-label="Menu">${ic('menu')}</button><div class="ttl"><b>${esc(R.name)}</b><span>${modeLabel()}${R.tw.length?' · '+twists(R):''}</span></div>${linkDot()}<div class="bells" aria-label="Bell ${Math.min(n,V.bell+1)} of ${n}">${Array.from({length:n},(_,i)=>`<i class="${i<V.bell?'done':i===V.bell?'now':''}"></i>`).join('')}</div>`; }
+  return `<button class="ib" data-act="menu" aria-label="Menu">${ic('menu')}</button><div class="ttl"><b>${esc(R.name)}</b><span>${modeLabel()}${R.tw.length?' · '+twists(R):''}</span></div>${quick()}${linkDot()}<div class="bells" aria-label="Bell ${Math.min(n,V.bell+1)} of ${n}">${Array.from({length:n},(_,i)=>`<i class="${i<V.bell?'done':i===V.bell?'now':''}"></i>`).join('')}</div>`; }
 function drawMarks(){                                     // which boats are where, over the scene
   let h=''; for(let r=V.pos;r<V.boats.length;r++){ const at=WD.reachAt(r,true); if(!at) continue; const b=[...V.boats[r]], end=r===V.boats.length-1;
     if(b.length||end||r===V.pos) h+=`<div class="mk ${end?'end':''} ${r===V.pos?'me':''}" style="left:${Math.round(at.x)}px;top:${Math.round(at.y)}px">${b.map(sig).join('')}<b>${r===V.pos&&!end?'':end?'Lagoon':r}</b></div>`; }
