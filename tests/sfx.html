@@ -1,0 +1,44 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lanternwing sounds</title>
+<style>
+body{margin:0;padding:20px;background:#141a33;color:#f3e6cf;font:16px/1.4 system-ui,sans-serif}h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:22px 0 8px;color:#f2b04a}p{margin:0;color:#b9b6cc}
+.r{display:flex;flex-wrap:wrap;gap:8px}button{min-height:44px;padding:0 14px;border:1px solid #47507c;border-radius:10px;background:#222a4d;color:inherit;font:inherit;cursor:pointer}button.on{background:#6fd6c0;color:#10152b;border-color:#6fd6c0}
+label{display:inline-flex;align-items:center;gap:8px;min-height:44px}#st{font:13px/1.5 ui-monospace,monospace;color:#9fb4d8;margin-top:18px;white-space:pre-wrap}
+</style></head><body>
+<h1>Lanternwing sounds</h1><p>The first tap starts the audio. Try them on a phone speaker as well as headphones.</p>
+<h2>Effects</h2><div class="r" id="fx"></div>
+<div class="r" style="margin-top:8px"><label>Which one (n) <input id="n" type="range" min="0" max="6" value="0"><span id="nv">off</span></label><label>Loudness (v) <input id="v" type="range" min="0" max="1" step=".05" value="1"></label></div>
+<h2>Music</h2><div class="r" id="mu"></div>
+<h2>Switches</h2><div class="r" id="sw"></div>
+<h2>In a row</h2><div class="r"><button id="bell1">A whole bell</button><button id="pile">Everything at once</button></div>
+<div id="st"></div>
+<script src="../src/sfx.js"></script>
+<script>
+'use strict';
+const $ = i => document.getElementById(i), sleep = t => new Promise(r => setTimeout(r, t)), btn = (at, id, text, fn) => { const b = document.createElement('button'); b.id = id; b.textContent = text; b.onclick = () => fn(b); $(at).append(b); return b; };
+SFX.init();
+const o = () => ({v: +$('v').value, n: +$('n').value || undefined});
+$('n').oninput = () => $('nv').textContent = +$('n').value || 'off';
+for (const n of SFX.names) btn('fx', 'fx-' + n, n, () => SFX.play(n, o()));
+for (const m of [...SFX.moods, null]) btn('mu', 'mu-' + m, m || 'no music', b => { SFX.music(m); for (const x of $('mu').children) x.classList.toggle('on', x === b && !!m); });
+for (const [k, t, v] of [['on', 'Effects', true], ['musicOn', 'Music', true], ['hold', 'Hold', false]]){ let x = v; const b = btn('sw', 'sw-' + k, t, () => { x = !x; SFX[k](x); b.classList.toggle('on', x); }); b.classList.toggle('on', x); }
+$('bell1').onclick = async () => { for (const [n, w, p] of [['turn', 900], ['roll', 1100], ['lift', 250, 3], ['place', 700, 3], ['lift', 250, 5], ['place', 500, 5], ['wings-ok', 1400], ['lift', 250, 6], ['lamp', 700, 6], ['boat-off', 1500], ['lift', 250, 2], ['float', 900, 2], ['strap', 900, 3], ['place', 500, 4], ['move', 1700], ['bell', 1500]]){ SFX.play(n, {n: p}); await sleep(w); } };
+$('pile').onclick = () => { for (const n of SFX.names) SFX.play(n); };
+setInterval(() => { const s = SFX.stats(); $('st').textContent = JSON.stringify(s); }, 250);
+
+// ---- measuring, for sfx_check.py: numbers only, so a browser can hand them back ----
+const dB = x => 20 * Math.log10(Math.max(x, 1e-7));
+function high(a, f, r){ const k = 1 / (1 + 2 * Math.PI * f / r), o = new Float32Array(a.length); let y = 0, y2 = 0, x1 = 0, m1 = 0; for (let i = 0; i < a.length; i++){ y = k * (y + a[i] - x1); x1 = a[i]; y2 = k * (y2 + y - m1); m1 = y; o[i] = y2; } return o; }   // what a phone speaker plays: little under 250 Hz
+function loudest(a, s, r){ const w = Math.floor(s * r), e = new Float64Array(a.length + 1); let b = 0; for (let i = 0; i < a.length; i++) e[i + 1] = e[i] + a[i] * a[i]; for (let i = 0; i + w <= a.length; i += 200) b = Math.max(b, e[i + w] - e[i]); return Math.sqrt(b / w); }
+const rms = (a, i = 0, j = a.length) => { let e = 0; for (let k = i; k < j; k++) e += a[k] * a[k]; return Math.sqrt(e / Math.max(1, j - i)); };
+// one sample out of line with the smooth run on both sides of it: a click
+function spikes(a){ let n = 0; for (let i = 3; i < a.length - 3; i++){ const d = Math.abs(a[i] - (a[i - 1] + a[i + 1]) / 2); if (d > .008 && d > 18 * (Math.abs(a[i - 1] - a[i - 2]) + Math.abs(a[i + 1] - a[i + 2]) + Math.abs(a[i - 2] - a[i - 3]) + 1e-4)) n++; } return n; }
+async function measure(name, sec, opt){ const r = 44100, a = await SFX.render(name, sec, opt), nan = a.some(x => x !== x), top = a.peak * .001; let last = 0, first = -1;
+  for (let i = 0; i < a.length; i++) if (Math.abs(a[i]) > 1e-3){ last = i; if (first < 0) first = i; } let dc = 0; for (const x of a) dc += x;
+  return {name, nan, spikes: spikes(a), peak: a.peak, full: dB(loudest(a, .125, r)), phone: dB(loudest(high(a, 250, r), .125, r)), all: dB(rms(high(a, 250, r))), len: last / r, first: first / r, end: dB(rms(a, a.length - 2205)), dc: dc / a.length}; }
+// the join: cycle 2 into 3 against cycle 1 into 2, and the sharpest jump near the join against the sharpest anywhere else
+async function seam(mood){ const r = 44100, L = SFX.loop(mood), a = await SFX.render('music:' + mood, L * 2 + 14), at = k => Math.round((k * L) * r), hi = high(a, 5000, r), w = 220, jump = (i, j) => { let m = 0; for (let k = i + 1; k < j; k++) m = Math.max(m, Math.abs(a[k] - a[k - 1])); return m; };
+  const burst = (i, j) => { let m = 0; for (let k = i; k + w < j; k += w) m = Math.max(m, rms(hi, k, k + w)); return m; };
+  let d = 0, e = 0; for (let k = -4 * r; k < 12 * r; k++){ const x = a[at(1) + k], y = a[at(2) + k]; d += (x - y) * (x - y); e += x * x; }
+  const lv = []; for (let t = 4; t < L * 2 + 10; t += 4) lv.push(dB(rms(a, t * r | 0, (t + 4) * r | 0)));
+  return {mood, loop: L, same: dB(Math.sqrt(d / e)), jumpSeam: jump(at(2) - r / 2, at(2) + r / 2), jumpElse: jump(4 * r, at(2) - r), burstSeam: burst(at(2) - r / 2 | 0, at(2) + r / 2 | 0), burstElse: burst(4 * r, at(2) - r), low: Math.min(...lv), top: Math.max(...lv), before: dB(rms(a, at(2) - 2 * r, at(2))), after: dB(rms(a, at(2), at(2) + 2 * r)), nan: a.some(x => x !== x), peak: a.peak, spikes: spikes(a)}; }
+</script></body></html>

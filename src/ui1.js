@@ -51,16 +51,19 @@ function model(st){ const R=E.routeOf(st.route); return {route:st.route,tier:R.t
 // ---------- playing moves out ----------
 const Q=[]; let playing=false, tok=0;
 const wait = ms => new Promise(r=>setTimeout(r,ms*(prefs.fast?.5:1)));
-const CUE = {wings:f=>f.d?'drift':'wings-ok',props:f=>f.n?null:'hover',move:()=>'move',clear:()=>'boat-off',late:()=>'late',gust:()=>'gust',bell:()=>'bell',roll:()=>'roll',swap:()=>'swap',over:f=>f.ok?'home':'lost',put:f=>({l:'lamp',f:'float',s:'strap',h:'shelf',o:'overboard'}[f.s]||'place')};
+const CUE = {wings:f=>f.d?'drift':'wings-ok',props:f=>f.n>1?'surge':f.n?null:'hover',move:()=>V.fx.some(x=>x.k==='props'&&x.n>1)?null:'move',clear:()=>'boat-off',late:()=>'late',gust:()=>'gust',bell:()=>'bell',roll:()=>'roll',swap:()=>'swap',over:f=>f.ok?'home':'lost',put:f=>({l:'lamp',f:'float',s:'strap',h:'shelf',o:'overboard'}[f.s]||'place')};
 const CAP = {wings:f=>f.d?`Wings make ${f.sum}: ${Math.abs(f.d)} to ${f.d<0?'port':'starboard'}`:`Wings make ${f.sum}: steady`,props:f=>f.n?`Props ${f.gap} apart: ahead ${f.n}`:'Props in step: hovering',clear:f=>`The ${E.SIGN[f.s]} boat leaves reach ${f.r}`,gust:()=>`A gust. The wind now wants ${V.wind.join(' to ')}`,late:f=>`A late boat drifts into reach ${f.r}`,bell:f=>`Bell ${f.n+1}`};
+// Pitch follows what everyone can see. Picking up a die never does: it would tell the other player its number.
+const PITCH = f => f.k!=='put'?null:f.s==='f'?V.floats.length:f.s==='s'?V.straps.length:'wpl'.includes(f.s)?f.v:null;
+const yourTurn = () => { const p=V.fx.find(f=>f.k==='put'); return !!p&&!shared()&&live()&&S.phase==='play'&&p.w!==S.cur; };
 async function pump(){
   if(playing) return; playing=true; const t=tok;
   while(Q.length&&t===tok){
     V=Q.shift(); render();
-    for(const f of V.fx){ if(t!==tok) return; const c=CUE[f.k]&&CUE[f.k](f); if(c) snd(c); if(CAP[f.k]){ ui.cap=CAP[f.k](f); drawSay(); } if(f.k==='over') hap(f.ok?'ok':'bad');
+    for(const f of V.fx){ if(t!==tok) return; const c=CUE[f.k]&&CUE[f.k](f); if(c) snd(c,{n:PITCH(f)}); if(CAP[f.k]){ ui.cap=CAP[f.k](f); drawSay(); } if(f.k==='over') hap(f.ok?'ok':'bad');
       const cap=f.k==='over'?4200:2200; await Promise.race([WD.play(f).catch(()=>{}),wait(cap)]); if(CAP[f.k]) await wait(RM?500:380); }
   }
-  if(t!==tok) return; playing=false; ui.cap=''; WD.sync(model(V)); render(); after();
+  if(t!==tok) return; playing=false; ui.cap=''; WD.sync(model(V)); render(); if(yourTurn()) snd('turn'); after();
 }
 function jump(N){ tok++; Q.length=0; playing=false; ui.cap=''; S=V=N; ui.sel=ui.aim=null; WD.rush(); WD.sync(model(V),{quiet:true}); saveStore(); render(); after(); }
 function show(N){ const mine=S&&S.cur; S=N; ui.sel=ui.aim=null; Q.push(N); saveStore(); pump(); return mine; }
