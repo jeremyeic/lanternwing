@@ -29,6 +29,7 @@ const quiet = () => Date.now()<ui.quietUntil;
 const isNet = () => !!(G&&G.role!=='local');
 const isTable = () => !!(G&&G.table);
 const watching = () => !!(isNet()&&!G.table&&G.oneSeat&&G.oneSeat!==G.mySeat);
+const noSeat = () => !!(isNet()&&!G.mySeat);                 // the table, or a device that hasn't said which player it is yet
 const solo = () => !!(G&&(G.ai||G.lesson));
 const shared = () => !!(G&&(G.role==='local'&&!solo()||G.oneSeat&&G.oneSeat===G.mySeat));       // both crew on this device
 const seated = () => !!(G&&(G.role==='local'||G.mySeat));
@@ -39,7 +40,7 @@ const live = () => !playing&&V===S&&canAct();
 // The one rule for the table device: nothing that needs a die only one player can see.
 const tableMay = a => a.t==='roll';
 // May this screen show w's unplaced dice? On one shared device only after that player asks to see them, and only on their turn.
-function sees(w){ if(!V||isTable()||watching()) return false; if(V.over) return true; if(shared()) return !prefs.hide||(w===V.cur&&ui.open===V.v); return w===mySeatIn(V); }
+function sees(w){ if(!V||noSeat()||watching()) return false; if(V.over) return true; if(shared()) return !prefs.hide||(w===V.cur&&ui.open===V.v); return w===mySeatIn(V); }
 const nm = w => esc((V||S).names[w]);
 const decorate = N => { N.names=Object.assign({},G.names); return N; };
 const why = a => isTable()&&!tableMay(a)?'Place dice on your own device':E.why(S,a);

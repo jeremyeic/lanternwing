@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Lanternwing end to end: real pages in Chrome, tests/mock_relay.py standing in for the relay. e2e.py [test names]"""
+import os, sys, threading, time
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from playwright.sync_api import sync_playwright
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, os.path.join(ROOT, 'tests'))
+from mock_relay import RELAY, serve_relay
+class Quiet(SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+site = ThreadingHTTPServer(('127.0.0.1', 0), partial(Quiet, directory=ROOT)); threading.Thread(target=site.serve_forever, daemon=True).start()
+rel = serve_relay(0); URL = f'http://127.0.0.1:{site.server_address[1]}/index.html'
+FAILS, ERRS = [], []
+def check(n, ok, d=''):
+    print(('ok   ' if ok else 'FAIL ') + n + ('' if ok else f'  {d}'), flush=True); ok or FAILS.append(n)
+class Dev:
+    def __init__(s, b, name, prefs='{"fast":true}'):
+        s.ctx = b.new_context(viewport={'width': 393, 'height': 852}, has_touch=True, service_workers='block', reduced_motion='reduce'); s.name = name
+        s.ctx.add_init_script(f"self.__RELAY='http://127.0.0.1:{rel.server_address[1]}'; if(!localStorage.getItem('lanternwing.prefs')) localStorage.setItem('lanternwing.prefs','{prefs}')"); s.open()
+    def open(s, q=''):
+        s.p = s.ctx.new_page(); s.p.on('pageerror', lambda e: ERRS.append(f'{s.name}: {e}')); s.p.on('console', lambda m: m.type == 'error' and '404' not in m.text and ERRS.append(f'{s.name}: {m.text}')); s.p.goto(URL + q); s.p.wait_for_timeout(250)
+    def ev(s, x): return s.p.evaluate('()=>{const X=window.__LW;return ' + x + '}')
+    def wait(s, x, t=12):
+        try: s.p.wait_for_function('()=>{const X=window.__LW;return !!(' + x + ')}', timeout=t * 1000); return True
+        except Exception: return False
+    def tap(s, q): s.p.locator(q).first.click(timeout=6000)
+    def host(s, name): s.p.fill('#myname', name); s.tap('[data-act=hostnet]'); s.tap('#lsheet .x'); return s.ev('X.G.gid')
+    def join(s, name, code): s.p.fill('#myname', name); s.tap('[data-act=joinnet]'); s.p.fill('#jcode', code); s.tap('[data-act=joingo]')
+    def table(s, code): s.tap('[data-act=astable]'); s.p.fill('#tablebox #jcode', code); s.tap('#tablebox [data-act=joingo]')
+    def leaks(s): return s.ev("[...document.querySelectorAll('.dice .die:not(.back),.dice [data-d],.dice svg,.dice button')].length")
+def same(*d): return len({x.ev('X.G.moves.length+X.P.stateHash(X.S)') for x in d}) == 1
+def settle(*d):
+    t = time.time()
+    while time.time() - t < 12:
+        if all(x.ev('!X.playing') for x in d) and same(*d): return True
+        time.sleep(.05)
+    return False
+def fly(devs, stop='false', watch=(), limit=140):
+    for _ in range(limit):
+        if not settle(*devs, *watch): check('devices agree on the way', False, [x.ev('[X.G.moves.length,X.P.stateHash(X.S),X.playing]') for x in (*devs, *watch)]); return
+        for w in watch:
+            if w.leaks() and not w.ev('!!X.S.over'): check('the table never shows a die in hand', False); return
+        if devs[0].ev('!!X.S.over||' + stop): return
+        m = next((d for d in devs if d.ev('X.canAct()')), None)
+        if not m: check('somebody can move', False); return
+        m.ev('X.act(X.AI.choose(X.S,0))')
+def pair(b, name=''):
+    a, c = Dev(b, 'Ann'), Dev(b, 'Ben'); code = a.host('Ann'); c.join('Ben', code); return a, c, code, c.wait('X.G&&X.G.mySeat==="B"') and a.wait('X.G.joined')
+
+def t_online(b):
+    a, c, code, ok = pair(b); check('joins by code as Spark', ok); check('names agree', a.ev('JSON.stringify(X.G.names)') == c.ev('JSON.stringify(X.G.names)'))
+    a.ev('X.act({t:"roll"})'); settle(a, c); check('each sees four dice of their own and none of the other’s', all(d.p.locator('.mine .die:not(.back)').count() == 4 and d.p.locator('.theirs .die:not(.back)').count() == 0 for d in (a, c)))
+    fly([a, c]); check('a whole flight ends the same on both', a.ev('JSON.stringify(X.S.over)') == c.ev('JSON.stringify(X.S.over)') and same(a, c)); check('both see how it went', a.p.locator('.fin').count() == 1 and c.p.locator('.fin').count() == 1)
+    a.tap('.fin [data-act=again]'); check('the other gets an invite', c.wait('X.ui.invite')); c.tap('[data-act=invjoin]'); check('and joins the next flight', c.wait('X.G.gid!=="' + code + '"&&X.G.mySeat') and a.wait('X.G.joined')); fly([a, c], 'X.G.moves.length>6'); check('the next flight plays', same(a, c))
+def t_both_roll(b):
+    a, c, _, _ = pair(b); RELAY.lag = .4; a.ev('X.act({t:"roll"})'); c.ev('X.act({t:"roll"})'); time.sleep(1.8); RELAY.lag = 0
+    check('both rolling at once counts once', settle(a, c) and a.ev('X.G.moves.length') == 1, (a.ev('X.G.moves'), c.ev('X.G.moves'))); check('and nobody is told off for it', a.p.locator('.toast').count() == 0 or 'Already' not in a.p.inner_text('#ltoast')); fly([a, c], 'X.S.bell>0'); check('play goes on', same(a, c))
+def t_table(b):
+    a, c, code, _ = pair(b); t = Dev(b, 'Table'); t.table(code); check('the table joins with no seat', t.wait('X.G&&X.G.table&&X.G.hostSeat&&!X.G.mySeat')); settle(a, c, t); t.tap('[data-act=roll]'); check('either of you can roll on it', settle(a, c, t) and a.ev('X.G.moves.length') == 1)
+    check('it shows eight dice, all face down', t.p.locator('.dice .die.back').count() == 8 and t.leaks() == 0); n = t.ev('X.G.moves.length'); t.tap('.st-w'); t.ev('X.act({t:"put",d:0,s:"w"})'); check('no die can be placed on it', t.ev('X.G.moves.length') == n)
+    t.ev('X.sees=0'); fly([a, c], watch=[t]); check('it follows the whole flight', settle(a, c, t))
+def t_seat(b):
+    a, c, code, _ = pair(b); fly([a, c], 'X.G.moves.length>9'); d = Dev(b, 'Ben2'); d.join('Zed', code); check('a flight under way asks who you are', d.wait('X.ui.sheet&&X.ui.sheet.k==="seat"')); d.tap('[data-act=seatpick][data-s=B]'); check('and that device takes the seat over', d.wait('X.G.mySeat==="B"') and settle(a, d)); c.p.close(); fly([a, d], 'X.S.bell>2'); check('play goes on from there', same(a, d))
+def t_own_route(b):
+    a = Dev(b, 'Ann'); a.tap('[data-act=routes]'); a.tap('[data-act=make]'); a.tap('[data-act=mkb][data-i="2"][data-c=h]'); a.tap('[data-act=mkt][data-t=fog]'); a.tap('[data-act=mktest]'); check('a made route is test-flown', a.wait('/Two cadets/.test(document.querySelector("#mkh").innerText)', 30)); a.tap('[data-act=mksave]'); code = a.host('Ann'); r = a.ev('X.G.route')
+    c = Dev(b, 'Ben'); c.join('Ben', code); check('the route reaches the other device', c.wait('X.G&&X.G.mySeat') and c.ev('X.G.route') == r and r[0] == 'z', (r, c.ev('X.G&&X.G.route'))); t = Dev(b, 'Table'); t.table(code); check('and the table', t.wait('X.G.known') and t.ev('X.G.route') == r); fly([a, c], 'X.S.bell>1', [t]); check('and plays', same(a, c, t))
+def t_offline(b):
+    a, c, _, _ = pair(b); fly([a, c], 'X.G.moves.length>4'); RELAY.go_down(); m = a if a.ev('X.canAct()') else c; o = c if m is a else a; m.ev('X.act(X.AI.choose(X.S,0))'); time.sleep(1); check('a move made offline waits', m.ev('X.G.moves.length') == o.ev('X.G.moves.length') + 1); RELAY.come_up(); check('and arrives when the internet is back', wait_same(a, c, 45))
+    a.p.close(); a.open(); check('closing and opening carries on', a.wait('X.G') and settle(a, c)); fly([a, c]); check('to the end', same(a, c))
+def wait_same(a, c, t):
+    e = time.time() + t
+    while time.time() < e and not same(a, c): time.sleep(.3)
+    return same(a, c)
+def t_alerts(b):
+    a = Dev(b, 'Ann', '{"fast":true,"alerts":true}'); c = Dev(b, 'Ben', '{"fast":true,"alerts":true}'); code = a.host('Ann'); c.join('Ben', code); c.wait('X.G.mySeat'); a.wait('X.G.joined'); fly([a, c], 'X.G.moves.length>2&&X.S.cur==="A"'); a.wait('X.G.alertIds&&X.G.alertIds.B'); n = len(RELAY.alerts); a.ev('X.act(X.AI.choose(X.S,0))'); time.sleep(.8); check('no alert while the other is looking', len(RELAY.alerts) == n)
+    fly([a, c], 'X.S.cur==="A"&&X.S.phase==="play"'); c.p.close(); time.sleep(.6); n = len(RELAY.alerts)
+    for _ in range(8):
+        a.wait('!X.playing'); 
+        if a.ev('X.S.cur!=="A"||!!X.S.over'): break
+        a.ev('X.act(X.AI.choose(X.S,0))')
+    time.sleep(1); al = RELAY.alerts[n:]; check('an alert once they’ve left', len(al) == 1 and al[0]['topic'].startswith('lanternwing-turn-'), al); u = al[0].get('click', '') if al else ''; c.open(u[u.index('?'):] if '?' in u else ''); check('its link opens the flight', c.wait('X.G&&X.G.gid==="' + code + '"') and settle(a, c))
+def t_solo(b):
+    for seat in 'AB':
+        a = Dev(b, 'Solo'); a.tap(f'[data-act=hseat][data-s={seat}]'); a.tap('[data-act=solosheet]'); a.tap('[data-act=solo][data-l="0"]')
+        for _ in range(90):
+            if not a.wait('!X.playing&&(X.canAct()||X.S.over)', 15): check('the crewmate moves', False); break
+            if a.ev('!!X.S.over'): break
+            a.ev('X.act(X.AI.choose(X.S,0))')
+        check(f'a flight with the computer, as {seat}', a.ev('!!X.S.over') and a.wait('document.querySelector(".fin")')); check('and it goes in the logbook', a.ev('JSON.parse(localStorage.getItem("lanternwing.book")).a.n') == 1); a.ctx.close()
+def t_one_device(b):
+    a = Dev(b, 'One'); a.tap('[data-act=local]'); a.tap('[data-act=roll]'); a.wait('!X.playing&&X.S.phase==="play"'); check('dice stay hidden on a shared device', a.leaks() == 0); a.tap('[data-act=peek]'); check('until you ask, and only yours', a.p.locator('.mine .die:not(.back)').count() == 4 and a.p.locator('.theirs .die:not(.back)').count() == 0)
+    a.tap('.mine .die'); a.tap('.st-w'); check('placing asks first', a.ev('X.G.moves.length') == 1 and a.p.locator('[data-act=placeit]').count() == 1); a.tap('[data-act=placeit]'); a.wait('!X.playing'); check('then the next player’s dice are hidden', a.ev('X.G.moves.length') == 2 and a.leaks() == 0)
+    a.tap('[data-act=peek]'); d = a.p.locator('.mine .die').first.bounding_box(); s = a.p.locator('.st-w').bounding_box(); m = a.p.mouse; m.move(d['x'] + 20, d['y'] + 20); m.down(); m.move(d['x'] + 40, d['y'] - 40, steps=4); m.move(s['x'] + 60, s['y'] + 50, steps=6); m.up(); a.wait('!X.playing'); check('a die can be dragged into place', a.ev('X.S.wing.B!=null'), a.ev('X.G.moves')); check('the dragged picture is gone', a.p.locator('.ghost').count() == 0)
+with sync_playwright() as p:
+    b = p.chromium.launch(channel='chrome'); want = sys.argv[1:]
+    for n, f in list(globals().items()):
+        if n.startswith('t_') and (not want or n[2:] in want):
+            print('--', n[2:]); 
+            try: f(b)
+            except Exception as e: check(n[2:] + ' ran to the end', False, repr(e)[:400])
+            for c in b.contexts: c.close()
+    b.close()
+check('no errors on any page', not ERRS, ERRS[:5]); print('FAILED: ' + ', '.join(FAILS) if FAILS else 'all passed'); sys.exit(bool(FAILS))

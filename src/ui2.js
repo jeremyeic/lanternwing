@@ -32,7 +32,7 @@ function sayText(){
   if(ui.cap) return ui.cap; if(V.over) return V.over.ok?'Home safe':'The flight is over';
   const w=V.cur, me=shared()?w:mySeatIn(V), n=E.bells(V);
   if(V.phase==='talk') return V.bell===n-1?'Last bell. Talk it over, then roll.':'Talk it over, then roll.';
-  if(isTable()||watching()) return `${nm(w)} is choosing`;
+  if(noSeat()||watching()) return `${nm(w)} is choosing`;
   if(!shared()&&w!==me) return `${nm(w)} is choosing. No talking about dice.`;
   if(!sees(w)) return `${nm(w)}, you’re up`;
   if(ui.sel==null) return 'Your turn. Pick a die.';
@@ -69,7 +69,7 @@ function handHTML(){
   if(V.over) return `<div class="hand"><button class="btn main" data-act="showover">See how it went</button></div>`;
   if(V.phase==='talk') return canAct()?`<div class="hand talk"><button class="btn main big" data-act="roll" ${playing?'disabled':''}>Roll the dice</button><p>Once they’re rolled, no talking about dice.</p></div>`:`<div class="hand talk"><p>Waiting for the crew to roll.</p></div>`;
   const row=(w,mine)=>`<div class="dice ${w} ${mine?'mine':'theirs'}" aria-label="${nm(w)}’s dice">${V.dice[w].map((v,d)=>v==null?`<span class="gone"></span>`:sees(w)?`<button class="die ${w} ${mine&&ui.sel===d?'sel':''}" ${mine?`data-act="die" data-d="${d}"`:'disabled'} aria-label="${v}">${face(v)}</button>`:`<span class="die back ${w}"></span>`).join('')}</div>`;
-  if(isTable()||watching()) return `<div class="hand both"><div><small>${nm('A')}, Helm</small>${row('A')}</div><div><small>${nm('B')}, Spark</small>${row('B')}</div></div>`;
+  if(noSeat()||watching()) return `<div class="hand both"><div><small>${nm('A')}, Helm</small>${row('A')}</div><div><small>${nm('B')}, Spark</small>${row('B')}</div></div>`;
   const w=shared()?V.cur:mySeatIn(V), o=opp(w), my=V.cur===w;
   const act2=!my?'':!sees(w)?`<button class="btn main" data-act="peek">Show ${shared()?nm(w)+'’s':'my'} dice</button>`:ui.aim?`<button class="btn main" data-act="placeit">${ui.aim.t==='swap'?'Swap':ui.aim.s==='o'?'Throw it':'Place it'}</button>`:`<button class="btn over ${live()&&ui.sel!=null&&!E.why(S,{t:'put',d:ui.sel,s:'o'})?'':'off'}" data-act="st" data-s="o">${ic('o')}Overboard</button>`;
   return `<div class="hand ${my?'my':''}"><div class="hl"><small><b class="${w}">${nm(w)}</b> ${SIDE[w]}</small>${row(w,true)}</div><div class="hr"><small>${nm(o)}</small>${row(o)}${act2}</div></div>`; }
