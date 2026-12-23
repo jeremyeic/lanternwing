@@ -171,7 +171,7 @@ let touchT=0; document.addEventListener('touchend',e=>{ const n=Date.now(); if(n
 
 // ---------- start ----------
 window.__LW={get G(){ return G; },get S(){ return S; },get V(){ return V; },get playing(){ return playing; },get games(){ return games; },onText,NET,SND,P,E,AI,act,canAct,tableMay,sees,prefs,ui,lstep,jump:()=>jump(S)};
-try{ SX.init(); SX.on(prefs.fx); SX.musicOn(prefs.music); }catch(_){} try{ WD.init($('#world'),{gfx:prefs.gfx,still:RM}); }catch(e){ console.warn(e); }
+try{ SX.init(); SX.on(prefs.fx); SX.musicOn(prefs.music); }catch(_){} try{ WD.init($('#world'),{gfx:prefs.gfx,still:RM,onMove:()=>{ if(V&&!ui.home) drawMarks(); }}); }catch(e){ console.warn(e); }
 addEventListener('resize',()=>{ WD.resize(); if(V&&!ui.home) requestAnimationFrame(drawMarks); }); setInterval(()=>{ if(V&&!ui.home&&!document.hidden) drawMarks(); },250); document.addEventListener('visibilitychange',()=>WD.pause(document.hidden));
 if('serviceWorker' in navigator&&/^https?:/.test(location.protocol)&&!NEAR.on) navigator.serviceWorker.register('sw.js').catch(()=>{});
 { const q=new URLSearchParams(location.search), g=q.get('g'), s=q.get('s'), h=q.get('h'), r=q.get('r'); if(g) try{ history.replaceState(null,'',location.pathname); }catch(_){}

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="icon" href="data:,"><title>Lanternwing scene</title>
+<style>
+html,body{margin:0;height:100%;background:#0b1026;overflow:hidden;font:13px system-ui,sans-serif;color:#fff}
+#world{position:fixed;inset:0;width:100%;height:100%;display:block}
+#panel{position:fixed;left:0;right:0;bottom:0;height:341px;background:#121838e0;border-top:1px solid #ffffff22;padding:8px;box-sizing:border-box;overflow:auto}
+#bar{position:fixed;left:0;right:0;top:0;height:44px;background:#12183899;display:flex;align-items:center;padding:0 12px;box-sizing:border-box}
+#labels span{position:fixed;transform:translate(-50%,-50%);font-size:11px;padding:1px 5px;border-radius:8px;background:#0009}
+button{font:inherit;margin:2px;padding:7px 9px;border-radius:8px;border:0;background:#2b3568;color:#fff}
+@media (min-width:700px) and (orientation:landscape){#panel{left:auto;right:16px;bottom:16px;width:44%;max-width:540px;height:410px;border-radius:22px}}
+@media (orientation:portrait){#panel{height:341px}}
+body.bare #panel,body.bare #bar,body.bare #labels{display:none}
+</style></head><body>
+<canvas id="world"></canvas><div id="labels"></div><div id="bar">Lanternwing scene test</div><div id="panel"></div>
+<script type="module">
+import * as T from '../src/vendor/three.module.min.js';
+self.THREE = {...T};
+const q = new URLSearchParams(location.search); if (q.has('bare')) document.body.classList.add('bare');
+await new Promise((ok, no) => { const s = document.createElement('script'); s.src = '../src/world.js'; s.onload = ok; s.onerror = no; document.head.append(s); });
+const base = {route: 'a', tier: 1, pos: 0, end: 5, boats: ['', '', 'l', 'm', 'h', 'lm'], drift: 0, bell: 0, bells: 6, look: 3, floats: 0, floatsMax: 4, straps: 0, strapsMax: 4, tw: [], over: null};
+const M = o => ({...base, ...o});
+self.STATES = {
+  start: M({}), mid: M({pos: 1, tier: 2, bell: 2, boats: ['', '', 'lmh', 'm', 'lh', 'm'], floats: 2, straps: 2, drift: -1}), drift3: M({pos: 2, tier: 2, bell: 3, boats: ['', '', '', 'h', 'lm', 'h'], drift: 3, floats: 2, straps: 3}),
+  fog: M({pos: 1, tier: 4, bell: 2, look: 2, boats: ['', '', 'h', 'l', 'mh', 'm'], floats: 1, straps: 1, tw: ['fog', 'heavy'], strapsMax: 5}), lagoon: M({pos: 5, tier: 1, bell: 5, boats: ['', '', '', '', '', ''], floats: 4, straps: 4, drift: 1}),
+  night: M({pos: 2, tier: 4, bell: 4, boats: ['', '', '', 'mm', 'lh', 'lh'], floats: 3, straps: 2, drift: -2, tw: ['gust', 'dim']}), crowd: M({pos: 0, tier: 0, boats: ['', 'lmh', 'llmmhh', 'mmhh', 'llhh', 'llmmhhh']}),
+  win: M({pos: 5, tier: 2, bell: 6, boats: ['', '', '', '', '', ''], floats: 4, straps: 4, over: {ok: true, how: 'home'}}), boat: M({pos: 2, tier: 2, bell: 2, boats: ['', '', 'mh', 'l', 'h', 'm'], floats: 1, straps: 2, over: {ok: false, how: 'boat'}}),
+  reef: M({pos: 2, tier: 3, bell: 3, boats: ['', '', '', 'm', 'lh', 'm'], drift: 4, floats: 2, straps: 2, over: {ok: false, how: 'reef'}}), past: M({pos: 6, tier: 2, bell: 5, floats: 4, straps: 4, boats: [], over: {ok: false, how: 'past'}}), short: M({pos: 3, tier: 2, bell: 6, boats: ['', '', '', '', 'l', 'm'], over: {ok: false, how: 'short'}}),
+  floats: M({pos: 5, bell: 6, boats: [], floats: 2, straps: 4, over: {ok: false, how: 'floats'}}), straps: M({pos: 5, bell: 6, boats: [], floats: 4, straps: 1, over: {ok: false, how: 'straps'}}), crooked: M({pos: 5, bell: 6, boats: [], floats: 4, straps: 4, drift: -3, over: {ok: false, how: 'crooked'}}), hard: M({pos: 5, bell: 6, boats: [], floats: 4, straps: 4, over: {ok: false, how: 'hard'}})
+};
+self.FXS = {'wings 0': {k: 'wings', sum: 7, d: 0, drift: 0}, 'wings port 2': {k: 'wings', sum: 4, d: -2, drift: -2}, 'wings starboard 3': {k: 'wings', sum: 12, d: 3, drift: 3}, 'props hover': {k: 'props', gap: 0, n: 0}, 'props 1': {k: 'props', gap: 2, n: 1}, 'props surge': {k: 'props', gap: 4, n: 2}, 'move 1': {k: 'move', to: 1}, 'move 2': {k: 'move', to: 2},
+  'clear low': {k: 'clear', r: 2, s: 'l'}, 'clear middle': {k: 'clear', r: 3, s: 'm'}, 'clear high': {k: 'clear', r: 4, s: 'h'}, late: {k: 'late', r: 2, s: 'h'}, 'gust -': {k: 'gust', g: -1}, 'gust +': {k: 'gust', g: 1}, bell: {k: 'bell', n: 1}, roll: {k: 'roll'}, 'put wing': {k: 'put', w: 'A', s: 'w', v: 3}, 'put prop': {k: 'put', w: 'B', s: 'p', v: 3}, 'put lamp': {k: 'put', w: 'A', s: 'l', v: 3},
+  'put float': {k: 'put', w: 'A', s: 'f', v: 1}, 'put strap': {k: 'put', w: 'B', s: 's', v: 6}, 'put shelf': {k: 'put', w: 'A', s: 'h', v: 1}, overboard: {k: 'put', w: 'B', s: 'o', v: 1}, 'over home': {k: 'over', ok: true, how: 'home'}, 'over reef': {k: 'over', ok: false, how: 'reef'}, 'over boat': {k: 'over', ok: false, how: 'boat'}, 'over past': {k: 'over', ok: false, how: 'past'}, 'over hard': {k: 'over', ok: false, how: 'hard'}, 'over straps': {k: 'over', ok: false, how: 'straps'}};
+self.W = WORLD; self.INITED = WORLD.init(document.getElementById('world'), {gfx: q.get('gfx') || 'auto', still: q.has('still'), onMove: () => labels()});
+function labels(){ if (document.body.classList.contains('bare')) return; const box = document.getElementById('labels'); while (box.children.length < 6) box.append(document.createElement('span')); [...box.children].forEach((e, r) => { const p = WORLD.reachAt(r, true); e.textContent = r; e.style.left = p.x - p.half - 8 + 'px'; e.style.top = p.y + 'px'; e.style.display = p.on ? '' : 'none'; }); }
+const P = document.getElementById('panel'), b = (t, f) => { const x = document.createElement('button'); x.textContent = t; x.onclick = f; P.append(x); };
+b('HOME', () => WORLD.home(1200)); b('BOARD', () => WORLD.board(1200)); for (const l of ['auto', 'low', 'high']) b('gfx ' + l, () => WORLD.gfx(l)); b('rush', () => WORLD.rush()); P.append(document.createElement('hr'));
+for (const k in STATES) b(k, () => { WORLD.board(0); WORLD.sync(STATES[k], {quiet: true}); }); P.append(document.createElement('hr')); for (const k in FXS) b(k, () => WORLD.play(FXS[k]));
+addEventListener('resize', () => WORLD.resize()); self.READY = true;
+</script></body></html>
