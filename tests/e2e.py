@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Lanternwing end to end: real pages in Chrome, tests/mock_relay.py standing in for the relay. e2e.py [test names]"""
-import os, shutil, struct, sys, tempfile, threading, time
+import json, os, shutil, struct, sys, tempfile, threading, time
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
@@ -157,6 +157,102 @@ def t_taps(b):
             if not a.wait(f'X.G.moves.length==={n}+1', 5): check('the tap placed the die', False, (pick, a.p.inner_text('#ltoast'))); return
         how = a.ev('X.S.over&&X.S.over.how'); ends[how] = ends.get(how, 0) + 1; check(f'route {route}: flown to the end by taps ({how})', a.wait('document.querySelector(".fin")')); a.ctx.close()
     check(f'{tot} dice checked against the rules, endings {ends}', tot > 60, tot)
+# ---------- Pocket Table: deleting from its home page, and its own sound settings (games-ios/docs/LAYOUT.md sections 4 and 5) ----------
+# The app's bridges, standing in: they only keep what the page sends, in window.__sent.
+APP = """(() => { window.__sent = []; const h = n => ({postMessage: m => { try { window.__sent.push([n, JSON.parse(JSON.stringify(m))]); } catch (_) {} }});
+  window.webkit = {messageHandlers: {app: h('app'), nearby: h('nearby')}}; })();"""
+# Counts what a page does that ?applist / ?appdelete must not: storage writes (by key), connections, sound, WebGL, frames, a service worker.
+WATCH = """(() => { const F = window.__did = {set: [], ws: 0, fetch: 0, xhr: 0, audio: 0, gl: 0, raf: 0, sw: 0}, SP = Storage.prototype;
+  const si = SP.setItem, ri = SP.removeItem, cl = SP.clear;
+  SP.setItem = function(k, v){ F.set.push(k); return si.call(this, k, v); }; SP.removeItem = function(k){ F.set.push('-' + k); return ri.call(this, k); }; SP.clear = function(){ F.set.push('*'); return cl.call(this); };
+  const WS = window.WebSocket; window.WebSocket = function(...a){ F.ws++; return new WS(...a); };
+  const fe = window.fetch; window.fetch = function(...a){ F.fetch++; return fe.apply(this, a); };
+  const xo = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function(...a){ F.xhr++; return xo.apply(this, a); };
+  const AC = window.AudioContext; window.AudioContext = class extends AC { constructor(...a){ super(...a); F.audio++; } };
+  const gc = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function(t, ...a){ if (/webgl/.test(t)) F.gl++; return gc.call(this, t, ...a); };
+  const ra = window.requestAnimationFrame; window.requestAnimationFrame = function(f){ F.raf++; return ra.call(window, f); };
+  if (navigator.serviceWorker){ const r = navigator.serviceWorker.register.bind(navigator.serviceWorker); navigator.serviceWorker.register = (...a) => { F.sw++; return r(...a); }; } })();"""
+DUMP = "JSON.stringify(Object.fromEntries(Object.keys(localStorage).sort().map(k=>[k,localStorage.getItem(k)])))"
+def app_ctx(b, audio=None, app=True):
+    ctx = b.new_context(viewport={'width': 393, 'height': 852}, has_touch=True, service_workers='block', reduced_motion='reduce')
+    ctx.add_init_script(f"self.__RELAY='http://127.0.0.1:{rel.server_address[1]}'; if(!localStorage.getItem('lanternwing.prefs')) localStorage.setItem('lanternwing.prefs','{{\"fast\":true}}')")
+    if app: ctx.add_init_script(APP)
+    if audio is not None: ctx.add_init_script('window.__appAudio=' + json.dumps(audio))
+    ctx.add_init_script(WATCH); return ctx
+def app_page(ctx, q='', name='app'):
+    pg = ctx.new_page(); stop = ('appdelete:', 'applist:')                 # how ?appdelete and ?applist stop the page, on purpose
+    pg.on('pageerror', lambda e: any(x in str(e) for x in stop) or ERRS.append(f'{name}: {e}')); pg.on('console', lambda m: m.type == 'error' and '404' not in m.text and not any(x in m.text for x in stop) and ERRS.append(f'{name}: {m.text}'))
+    pg.goto(URL + q); pg.wait_for_timeout(250); return pg
+def lw(pg, x): return pg.evaluate('()=>{const X=window.__LW;return ' + x + '}')
+def sent(pg, op=None): return [m for m in pg.evaluate('window.__sent||[]') if op is None or (m[1] or {}).get('op') == op]
+def ids(m): return sorted(e['id'] for e in m[1]['list'])
+def three_flights(pg):
+    """A flight on one device, one with the computer and one hosted nearby, each left for the home screen: their codes."""
+    home = lambda: (pg.locator('#lsheet .x').count() and pg.locator('#lsheet .x').first.click(), pg.locator('[data-act=menu]').first.click(), pg.locator('#lsheet [data-act=home]').first.click())
+    pg.fill('#myname', 'Ann'); pg.locator('[data-act=local]').first.click(); pg.wait_for_function('()=>window.__LW.G&&!window.__LW.ui.home'); local = lw(pg, 'X.G.gid'); home()
+    pg.locator('[data-act=solosheet]').first.click(); pg.locator('[data-act=solo][data-l="0"]').first.click(); pg.wait_for_function('()=>window.__LW.G&&window.__LW.G.ai&&!window.__LW.ui.home'); ai = lw(pg, 'X.G.gid'); home()
+    pg.locator('[data-act=hostnear]').first.click(); pg.wait_for_function('()=>window.__LW.G&&!window.__LW.ui.home'); near = lw(pg, 'X.G.gid'); home()
+    pg.wait_for_function('()=>window.__LW.ui.home'); return local, ai, near
+def t_app_delete(b):
+    ctx = app_ctx(b); pg = app_page(ctx); local, ai, near = three_flights(pg); pg.wait_for_timeout(400)
+    check('app: three kinds of flight saved', lw(pg, 'Object.keys(X.games).length') == 3 and pg.evaluate(f'JSON.parse(localStorage.getItem("near.gids")).includes("{near}")') and lw(pg, f'!!X.games["{ai}"].ai&&X.games["{local}"].role==="local"'))
+    og = sent(pg, 'ongoing'); check('app: every list it tells says it can delete', og and all(m[1].get('canDelete') is True for m in og), og[-1:]); check('app: the last list has all three', og and ids(og[-1]) == sorted([local, ai, near]), og[-1:])
+    check('app: an unknown code is not deleted', pg.evaluate('window.__deleteSaved("zzzzz")') is False and pg.evaluate('window.__deleteSaved("__proto__")') is False and lw(pg, 'Object.keys(X.games).length') == 3)
+    for gid, kind in ((near, 'hosted nearby'), (ai, 'with the computer')):
+        n = len(sent(pg, 'ongoing')); ok = pg.evaluate(f'window.__deleteSaved("{gid}")'); pg.wait_for_timeout(500); og = sent(pg, 'ongoing')
+        st = pg.evaluate(f'(g=>[g in JSON.parse(localStorage.getItem("lanternwing.games")), JSON.parse(localStorage.getItem("near.gids")||"[]").includes(g), JSON.parse(localStorage.getItem("near.hosts")||"[]").includes(g)])("{gid}")')
+        check(f'app: __deleteSaved deletes a flight {kind}', ok is True and lw(pg, f'!("{gid}" in X.games)') and st == [False, False, False], (ok, st))
+        check(f'app: and tells the new list once', len(og) == n + 1 and gid not in ids(og[-1]) and og[-1][1].get('canDelete') is True, og[n:])
+    check('app: the home screen lists what is left', pg.locator('#home [data-act=gdel]').count() == 1)
+    pg.evaluate(f'window.__openSaved("{local}")'); pg.wait_for_function('()=>!window.__LW.ui.home'); ok = pg.evaluate(f'window.__deleteSaved("{local}")'); pg.wait_for_timeout(500)
+    check('app: deleting the open flight goes home first', ok is True and lw(pg, 'X.ui.home&&!X.G&&Object.keys(X.games).length===0') and pg.locator('#home [data-act=gdel]').count() == 0 and pg.evaluate('localStorage.getItem("lanternwing.games")') == '{}')
+    check('app: and the list is empty', ids(sent(pg, 'ongoing')[-1]) == [])
+    # the trash button itself still works the same
+    pg.locator('[data-act=local]').first.click(); pg.wait_for_function('()=>!window.__LW.ui.home'); pg.locator('[data-act=menu]').first.click(); pg.locator('#lsheet [data-act=home]').first.click()
+    pg.locator('#home [data-act=gdel]').first.click(); pg.locator('#lsheet [data-act=confirmok]').first.click(); pg.wait_for_timeout(400)
+    check('app: the trash button deletes as before', lw(pg, 'Object.keys(X.games).length') == 0 and ids(sent(pg, 'ongoing')[-1]) == [])
+    ctx.close()
+def t_app_appdelete(b):
+    ctx = app_ctx(b); pg = app_page(ctx); local, ai, near = three_flights(pg); pg.wait_for_timeout(400); pg.close()
+    q = app_page(ctx, '?applist=1', 'applist'); q.wait_for_timeout(800); before = json.loads(q.evaluate(DUMP)); did = q.evaluate('window.__did'); og = sent(q, 'ongoing')
+    check('?applist=1 still writes nothing and connects to nothing', did['set'] == [] and not any(did[k] for k in ('ws', 'fetch', 'xhr', 'audio', 'gl', 'sw')), did)
+    check('?applist=1 tells the list once, and that it can delete', len(og) == 1 and og[0][1].get('canDelete') is True and ids(og[0]) == sorted([local, ai, near]) and len(sent(q)) == 1, sent(q)); q.close()
+    keys = ('lanternwing.games', 'near.gids', 'near.hosts')
+    for gid, kind, left in ((near, 'hosted nearby', [local, ai]), (local, 'on one device', [ai])):
+        q = app_page(ctx, '?appdelete=' + gid, 'appdelete'); q.wait_for_timeout(1200); after = json.loads(q.evaluate(DUMP)); did = q.evaluate('window.__did'); og = sent(q, 'ongoing')
+        check(f'?appdelete deletes a flight {kind} and tells the list once', len(og) == 1 and og[0][1].get('canDelete') is True and ids(og[0]) == sorted(left) and len(sent(q)) == 1, sent(q))
+        want = dict(before); g = json.loads(want['lanternwing.games']); g.pop(gid); want['lanternwing.games'] = json.dumps(g, separators=(',', ':'))
+        for k in ('near.gids', 'near.hosts'):
+            if k in want: want[k] = json.dumps([x for x in json.loads(want[k]) if x != gid], separators=(',', ':'))
+        check(f'?appdelete ({kind}): only that flight goes, everything else stays as it was', after == want, {k: (before.get(k), after.get(k)) for k in set(before) | set(after) if before.get(k) != after.get(k)})
+        check(f'?appdelete ({kind}): writes nothing else, no connection, sound, scene, frames or service worker', set(did['set']) <= set(keys) and 'lanternwing.games' in did['set'] and not any(did[k] for k in ('ws', 'fetch', 'xhr', 'audio', 'gl', 'raf', 'sw')), did)
+        check(f'?appdelete ({kind}): the game itself never starts', q.evaluate('typeof window.__LW') == 'undefined' and q.evaluate('document.getElementById("home").innerHTML') == '')
+        before = after; q.close()
+    q = app_page(ctx, '?appdelete=zzzzz', 'appdelete'); q.wait_for_timeout(1000); did = q.evaluate('window.__did'); og = sent(q, 'ongoing')
+    check('?appdelete with an unknown code writes nothing and still tells the list once', did['set'] == [] and len(og) == 1 and ids(og[0]) == [ai] and json.loads(q.evaluate(DUMP)) == before, (did, og)); q.close(); ctx.close()
+    # The website has no app: ?appdelete does nothing there and the page runs as before
+    ctx = app_ctx(b, app=False); pg = app_page(ctx, '', 'web'); pg.locator('[data-act=solosheet]').first.click(); pg.locator('[data-act=solo][data-l="0"]').first.click(); pg.wait_for_function('()=>window.__LW.G&&!window.__LW.ui.home'); gid = lw(pg, 'X.G.gid'); pg.close()
+    pg = app_page(ctx, '?appdelete=' + gid, 'web'); pg.wait_for_function('()=>window.__LW&&window.__LW.G', timeout=10000)
+    check('website: ?appdelete is ignored, the flight opens as before', lw(pg, f'X.G.gid==="{gid}"&&("{gid}" in X.games)')); ctx.close()
+def t_app_sound(b):
+    def start(audio):
+        ctx = app_ctx(b, audio); pg = app_page(ctx, '', 'sound'); pg.locator('[data-act=hseat][data-s=B]').first.click(); pg.wait_for_timeout(700); return ctx, pg
+    st = lambda pg: pg.evaluate('SFX.stats()')
+    def tell(pg, audio, ms=400): pg.evaluate(f'window.__appAudio={json.dumps(audio)}; dispatchEvent(new Event("appaudio"))'); pg.wait_for_timeout(ms)
+    def bell(pg): pg.evaluate("SFX.play('bell')"); pg.wait_for_timeout(60); return st(pg)['fx']
+    ctx, pg = start(None); s = st(pg); f = bell(pg)
+    check('sound, no app settings: the home music and the effects play', s['playing'] == 'home' and f >= 1, (s, f)); ctx.close()
+    ctx, pg = start({'fx': True, 'music': False}); s = st(pg); f = bell(pg)
+    check('sound, app music off: no music starts, effects still play', s['mood'] == 'home' and s['playing'] is None and f >= 1, (s, f))
+    check('sound: the own switches keep their saved values', pg.evaluate('JSON.parse(localStorage.getItem("lanternwing.prefs"))').get('music', True) is True)
+    pg.locator('[data-act=settings]').first.click(); check('sound: Settings says the app has the music off', pg.locator('#lsheet').inner_text().count('Off in Pocket Table’s settings') == 1)
+    tell(pg, {'fx': True, 'music': True}); check('sound: app music on again, the music starts', st(pg)['playing'] == 'home', st(pg)); check('sound: and Settings no longer says it is off', 'Pocket Table' not in pg.locator('#lsheet').inner_text())
+    tell(pg, {'fx': True, 'music': False}); check('sound: app music off, the music stops at once', st(pg)['playing'] is None and st(pg)['music'] == 0, st(pg)); ctx.close()
+    ctx, pg = start({'fx': False, 'music': True}); s = st(pg); f = bell(pg)
+    check('sound, app effects off: no effect plays, the music does', s['playing'] == 'home' and s['fx'] == 0 and f == 0, (s, f))
+    tell(pg, {'fx': True, 'music': True}); f = bell(pg); check('sound: app effects on again, effects play', f >= 1, f)
+    pg.evaluate("SFX.play('home')"); pg.wait_for_timeout(60); tell(pg, {'fx': False, 'music': True}, 300); s = st(pg)
+    check('sound: app effects off, the effects stop at once and the music plays on', s['fx'] == 0 and s['playing'] == 'home', s); ctx.close()
 with sync_playwright() as p:
     PW = p; b = p.chromium.launch(channel='chrome'); want = sys.argv[1:]
     for n, f in list(globals().items()):

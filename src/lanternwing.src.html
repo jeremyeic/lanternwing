@@ -105,7 +105,8 @@ const ONGOING = (() => {
     }).filter(Boolean).sort((a, b) => b.at - a.at).slice(0, 20);
   }
   function tell(gs, near){
-    try { const a = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.app; if (a) a.postMessage({op: 'ongoing', list: list(gs, near)}); } catch (_) {}
+    // canDelete: the app may offer Delete for these (window.__deleteSaved, ?appdelete in ui1.js; LAYOUT.md section 4)
+    try { const a = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.app; if (a) a.postMessage({op: 'ongoing', list: list(gs, near), canDelete: true}); } catch (_) {}
   }
   return {list, tell};
 })();

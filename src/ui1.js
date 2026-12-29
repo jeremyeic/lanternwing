@@ -6,6 +6,18 @@ const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const LS = {get(k,d){ try{ const v=localStorage.getItem('lanternwing.'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } }, set(k,v){ try{ localStorage.setItem('lanternwing.'+k,JSON.stringify(v)); }catch(e){} if(k==='games') soonTell(); }};
 // Pocket Table's list of flights in progress (ONGOING, before the transports): told at start and a moment after the saved flights change.
 let tellT=0; const tellOngoing = () => ONGOING.tell(games,NEAR.has), soonTell = () => { clearTimeout(tellT); tellT=setTimeout(tellOngoing,250); };
+// The saved flights (read here, before anything else starts, so ?appdelete below can stop the page right after).
+let games = LS.get('games',{})||{}, book = LS.get('book',{})||{};
+const isSaved = id => typeof id==='string'&&Object.prototype.hasOwnProperty.call(games,id);
+// A saved flight goes from this device only: the trash button in Your flights, and Pocket Table's Delete. Its nearby marks go
+// with it at once: SYNC's tick would forget them within a second, but ?appdelete stops before that runs.
+function forgetFlight(gid){ delete games[gid]; LS.set('games',games); if(NEAR.on) NEAR.keep(x=>x!==gid); }
+// ?appdelete=<id>, in the app only (games-ios/docs/LAYOUT.md section 4): its hidden view deletes that flight as the trash
+// button does, tells the new list once and stops here, before the turn alerts, the sound, the scene, the transports and the
+// service worker start. Nothing else is written.
+if(/[?&]appdelete=/.test(location.search)&&window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.app){
+  const id=new URLSearchParams(location.search).get('appdelete'); if(isSaved(id)) forgetFlight(id); clearTimeout(tellT); tellOngoing();
+  throw new Error('appdelete: the flight is deleted and the list told, nothing else runs'); }
 const prefs = Object.assign({coach:true,hide:true,sure:true,alerts:false,seen:{},fx:true,music:true,haptic:true,gfx:'auto',fast:false,lvl:1,route:'a',made:''},LS.get('prefs',{})||{});
 const savePrefs = () => LS.set('prefs',prefs);
 function alertId(){ let id=LS.get('alertId',null); if(!/^[0-9a-z]{8}$/.test(id||'')){ id=[...crypto.getRandomValues(new Uint8Array(8))].map(x=>(x%36).toString(36)).join(''); LS.set('alertId',id); } return id; }
@@ -17,12 +29,16 @@ NEAR.alertTopic = () => prefs.alerts?ALERT.topic(alertId()):'';
 const WD = typeof WORLD!=='undefined'?WORLD:{init(){},gfx(){},resize(){},pause(){},sync(){},play:()=>Promise.resolve(),rush(){},home(){},board(){},reachAt:()=>null};
 const SX = typeof SFX!=='undefined'?SFX:{init(){},unlock(){},play(){},music(){},on(){},musicOn(){},hold(){}};
 const snd = (n,o) => { try{ SX.play(n,o); }catch(_){} };
+// Pocket Table's own Settings (games-ios/docs/LAYOUT.md section 5): window.__appAudio = {fx, music} counts on top of the switches
+// here, and an appaudio event says it changed: the music stops or starts and the effects stop at once. The websites have none.
+const appSays = k => (window.__appAudio||{})[k]!==false;
+function sounds(){ SX.on(prefs.fx&&appSays('fx')); SX.musicOn(prefs.music&&appSays('music')); }
+addEventListener('appaudio',()=>{ try{ sounds(); }catch(_){} if(ui.sheet&&ui.sheet.k==='settings') renderLayer(); });
 function hap(kind){ if(!prefs.haptic) return;
   try{ if(NEAR.on){ window.webkit.messageHandlers.app.postMessage({op:'haptic',kind}); return; } }catch(_){}
   try{ if(navigator.userActivation&&navigator.userActivation.hasBeenActive&&navigator.vibrate) navigator.vibrate({light:8,medium:18,ok:[12,40,18],bad:[40,40,40]}[kind]||10); }catch(_){} }
 
 // S is the real state, always up to date. V is what the screen shows: it follows S as each move is played out.
-let games = LS.get('games',{})||{}, book = LS.get('book',{})||{};
 let G=null, S=null, V=null, applied=0, myName=LS.get('name','');
 const ui = {home:true,sheet:null,sel:null,aim:null,open:-1,hseat:LS.get('seat','A'),toastQ:[],joining:null,invite:null,joinBox:false,nearBox:false,asTable:false,over:false,overSeen:null,quietUntil:0,quietCap:0,fresh:false};
 const quiet = () => Date.now()<ui.quietUntil;

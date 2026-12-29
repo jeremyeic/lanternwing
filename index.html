@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Lanternwing">
-<meta name="build" content="20261228-2230-074a2617">
+<meta name="build" content="20261229-0921-3bc4a371">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -318,7 +318,8 @@ const ONGOING = (() => {
     }).filter(Boolean).sort((a, b) => b.at - a.at).slice(0, 20);
   }
   function tell(gs, near){
-    try { const a = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.app; if (a) a.postMessage({op: 'ongoing', list: list(gs, near)}); } catch (_) {}
+    // canDelete: the app may offer Delete for these (window.__deleteSaved, ?appdelete in ui1.js; LAYOUT.md section 4)
+    try { const a = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.app; if (a) a.postMessage({op: 'ongoing', list: list(gs, near), canDelete: true}); } catch (_) {}
   }
   return {list, tell};
 })();
@@ -2397,6 +2398,18 @@ const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const LS = {get(k,d){ try{ const v=localStorage.getItem('lanternwing.'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } }, set(k,v){ try{ localStorage.setItem('lanternwing.'+k,JSON.stringify(v)); }catch(e){} if(k==='games') soonTell(); }};
 // Pocket Table's list of flights in progress (ONGOING, before the transports): told at start and a moment after the saved flights change.
 let tellT=0; const tellOngoing = () => ONGOING.tell(games,NEAR.has), soonTell = () => { clearTimeout(tellT); tellT=setTimeout(tellOngoing,250); };
+// The saved flights (read here, before anything else starts, so ?appdelete below can stop the page right after).
+let games = LS.get('games',{})||{}, book = LS.get('book',{})||{};
+const isSaved = id => typeof id==='string'&&Object.prototype.hasOwnProperty.call(games,id);
+// A saved flight goes from this device only: the trash button in Your flights, and Pocket Table's Delete. Its nearby marks go
+// with it at once: SYNC's tick would forget them within a second, but ?appdelete stops before that runs.
+function forgetFlight(gid){ delete games[gid]; LS.set('games',games); if(NEAR.on) NEAR.keep(x=>x!==gid); }
+// ?appdelete=<id>, in the app only (games-ios/docs/LAYOUT.md section 4): its hidden view deletes that flight as the trash
+// button does, tells the new list once and stops here, before the turn alerts, the sound, the scene, the transports and the
+// service worker start. Nothing else is written.
+if(/[?&]appdelete=/.test(location.search)&&window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.app){
+  const id=new URLSearchParams(location.search).get('appdelete'); if(isSaved(id)) forgetFlight(id); clearTimeout(tellT); tellOngoing();
+  throw new Error('appdelete: the flight is deleted and the list told, nothing else runs'); }
 const prefs = Object.assign({coach:true,hide:true,sure:true,alerts:false,seen:{},fx:true,music:true,haptic:true,gfx:'auto',fast:false,lvl:1,route:'a',made:''},LS.get('prefs',{})||{});
 const savePrefs = () => LS.set('prefs',prefs);
 function alertId(){ let id=LS.get('alertId',null); if(!/^[0-9a-z]{8}$/.test(id||'')){ id=[...crypto.getRandomValues(new Uint8Array(8))].map(x=>(x%36).toString(36)).join(''); LS.set('alertId',id); } return id; }
@@ -2408,12 +2421,16 @@ NEAR.alertTopic = () => prefs.alerts?ALERT.topic(alertId()):'';
 const WD = typeof WORLD!=='undefined'?WORLD:{init(){},gfx(){},resize(){},pause(){},sync(){},play:()=>Promise.resolve(),rush(){},home(){},board(){},reachAt:()=>null};
 const SX = typeof SFX!=='undefined'?SFX:{init(){},unlock(){},play(){},music(){},on(){},musicOn(){},hold(){}};
 const snd = (n,o) => { try{ SX.play(n,o); }catch(_){} };
+// Pocket Table's own Settings (games-ios/docs/LAYOUT.md section 5): window.__appAudio = {fx, music} counts on top of the switches
+// here, and an appaudio event says it changed: the music stops or starts and the effects stop at once. The websites have none.
+const appSays = k => (window.__appAudio||{})[k]!==false;
+function sounds(){ SX.on(prefs.fx&&appSays('fx')); SX.musicOn(prefs.music&&appSays('music')); }
+addEventListener('appaudio',()=>{ try{ sounds(); }catch(_){} if(ui.sheet&&ui.sheet.k==='settings') renderLayer(); });
 function hap(kind){ if(!prefs.haptic) return;
   try{ if(NEAR.on){ window.webkit.messageHandlers.app.postMessage({op:'haptic',kind}); return; } }catch(_){}
   try{ if(navigator.userActivation&&navigator.userActivation.hasBeenActive&&navigator.vibrate) navigator.vibrate({light:8,medium:18,ok:[12,40,18],bad:[40,40,40]}[kind]||10); }catch(_){} }
 
 // S is the real state, always up to date. V is what the screen shows: it follows S as each move is played out.
-let games = LS.get('games',{})||{}, book = LS.get('book',{})||{};
 let G=null, S=null, V=null, applied=0, myName=LS.get('name','');
 const ui = {home:true,sheet:null,sel:null,aim:null,open:-1,hseat:LS.get('seat','A'),toastQ:[],joining:null,invite:null,joinBox:false,nearBox:false,asTable:false,over:false,overSeen:null,quietUntil:0,quietCap:0,fresh:false};
 const quiet = () => Date.now()<ui.quietUntil;
@@ -2600,6 +2617,7 @@ function overHTML(){ const o=S.over, R=E.routeOf(S.route), li=(ok,t)=>`<li class
   return `<div class="scrim mid"><div class="sheet fin ${o.ok?'won':''}" role="dialog" aria-modal="true"><button class="x" data-act="closeover" aria-label="Close">${ic('x')}</button><h2>${o.ok?'Home safe':LOST[o.how]}</h2><p>${o.ok?`${nm('A')} and ${nm('B')} brought the mail to ${esc(R.name)}.`:'Everyone’s fine, and so is most of the mail.'}</p>
   <ul class="chk">${li(S.pos===E.end(S),end?`Reach ${S.pos} of ${E.end(S)}`:`Got to reach ${Math.min(S.pos,E.end(S))} of ${E.end(S)}, bell ${S.bell+1}`)}${li(S.floats.length===E.FLOATS,`${S.floats.length} of ${E.FLOATS} floats`)}${li(S.straps.length===E.straps(S),`${S.straps.length} of ${E.straps(S)} straps`)}${li(Math.abs(S.drift)<=E.LEVEL,S.drift?`${Math.abs(S.drift)} to ${S.drift<0?'port':'starboard'}`:'On course')}${end?li(Math.abs(S.prop.A-S.prop.B)<=R.calm,`Props ${Math.abs(S.prop.A-S.prop.B)} apart, ${R.calm} allowed`):''}</ul>
   ${isTable()?`<div class="stack">${btn('home','Home','','main')}</div>`:`<div class="stack">${nx?btn('again','Next: '+esc(nx.name),TIER[nx.tier],'main',`data-r="${nx.id}"`):btn('again','Fly it again','','main')}</div><div class="stack two">${btn('again',nx?'Same route':'Swap seats','','',nx?'':'data-swap="1"')}${btn('closeover','Look around')}</div>`}</div></div>`; }
+const APPOFF='Off in Pocket Table’s settings';                // the app's own switch is off (window.__appAudio), whatever this one says
 const tog=(k,t,s='')=>`<div class="set"><span>${t}${s?`<small>${s}</small>`:''}</span>${sw(prefs[k],'pref',t,`data-p="${k}"`)}</div>`, sw=(on,act,l,x='')=>`<button class="swt ${on?'on':''}" data-act="${act}" ${x} role="switch" aria-checked="${!!on}" aria-label="${l}"></button>`;
 const netLine=()=>!G||!G.net.internet?'Off':NEAR.has(G.gid)?NEAR.line():({online:'Connected',connecting:'Connecting…',off:'Off'}[NET.status]||'Reconnecting…')+(NET.pending?`, ${NET.pending} waiting to send`:'')+(NET.lastErr?', '+esc(NET.lastErr):'');
 const SHEET={
@@ -2612,7 +2630,7 @@ const SHEET={
   lessons:()=>`<h2>Lessons</h2><div class="stack">${LSN.map((l,i)=>btn('lesson',esc(l.title),'As '+SIDE[l.seat],i?'':'main',`data-n="${i}"`)).join('')}</div>`,
   guide:()=>typeof GUIDE!=='undefined'?`<h2>Guide</h2><nav class="toc">${GUIDE.toc.map(t=>`<button data-act="jumpto" data-t="${t.id}">${t.title}</button>`).join('')}</nav><div class="guide">${GUIDE.html({route:G?G.route:prefs.route})}</div>`:'<h2>Guide</h2>',
   log:()=>`<h2>What happened</h2>${V.log.slice().reverse().map(l=>`<div class="lg"><i>${Math.min(E.bells(V),(l.n||0)+1)}</i><span>${l.w?`<b class="${l.w}">${nm(l.w)}</b> `:''}${esc(l.t)}</span></div>`).join('')}`,
-  settings:()=>`<h2>Settings</h2>${tog('fx','Sound effects')}${tog('music','Music')}${tog('haptic','Vibration')}${tog('fast','Faster animations')}${tog('sure','Check before placing','Shows what a die will do. A placed die stays placed.')}${tog('hide','Hide dice on a shared device','Tap to see yours on your turn')}<h3>Graphics</h3><div class="seg">${[['auto','Automatic'],['high','Best'],['low','Save battery']].map(([k,t])=>`<button data-act="gfx" data-q="${k}" class="${prefs.gfx===k?'on':''}">${t}</button>`).join('')}</div>${isTable()?'':alertsHTML()}`,
+  settings:()=>`<h2>Settings</h2>${tog('fx','Sound effects',appSays('fx')?'':APPOFF)}${tog('music','Music',appSays('music')?'':APPOFF)}${tog('haptic','Vibration')}${tog('fast','Faster animations')}${tog('sure','Check before placing','Shows what a die will do. A placed die stays placed.')}${tog('hide','Hide dice on a shared device','Tap to see yours on your turn')}<h3>Graphics</h3><div class="seg">${[['auto','Automatic'],['high','Best'],['low','Save battery']].map(([k,t])=>`<button data-act="gfx" data-q="${k}" class="${prefs.gfx===k?'on':''}">${t}</button>`).join('')}</div>${isTable()?'':alertsHTML()}`,
   menu:()=>{ const net=isNet(); return `<h2>Lanternwing</h2>${net?`<p>Code <b class="code">${G.gid}</b>. ${isTable()?'This device is the table.':`You are ${nm(G.mySeat||'A')}, ${SIDE[G.mySeat||'A']}.`}</p><div class="stack">${btn('link','Connection')}${isTable()?'':watching()?btn('onephone','Take over both seats here'):G.oneSeat?btn('twophones','Back to two devices','','main'):btn('onephone','Switch to one device','Both seats here, the other device watches')}</div>`:!solo()?`<div class="stack">${btn('upgrade','Play on two devices')}${btn('players','Names')}</div>`:''}<div class="stack two">${btn('log','What happened')}${btn('guide','Guide')}${btn('settings','Settings')}${isTable()||G.lesson?'':btn('askagain','New flight')}</div><div class="stack">${btn('home',G.lesson?'Leave the lesson':'Home','','main')}</div>`; },
   players:()=>`<h2>Who’s flying?</h2><label for="rnA">Helm</label><input id="rnA" maxlength="8" value="${esc(G.names.A)}"><label for="rnB">Spark</label><input id="rnB" maxlength="8" value="${esc(G.names.B)}"><div class="stack">${btn('rename','Save','','main')}</div>`,
   link:()=>{ if(!isNet()) return SHEET.upgrade(); const near=NEAR.has(G.gid); return `<h2>Connection</h2><p>Game code <b class="code big">${G.gid}</b></p>${G.role==='host'&&!G.joined?`<div class="box">On the other device open Lanternwing and tap <b>${near?'Join nearby':G.net.internet?'Join online':'By sound, then Join'}</b>.</div>`:''}<div class="set"><span>${near?'Nearby':'Internet'}<small id="netst">${netLine()}</small></span>${near?'':sw(G.net.internet,'tnet','Internet')}</div>${SYNC.modeRow()}${isTable()?'':alertsHTML()}${SND.available()&&!isTable()?`<div class="set"><span>Sound<small>Chirps between devices held close</small></span>${sw(G.net.sound,'tsnd','Sound')}</div>`:''}<div class="set"><span>Game check<small>Move ${G.moves.length}. Both devices should match.</small></span><b class="code" id="shash">${P.stateHash(S)}</b></div><div class="stack">${btn('resend','Resend everything')}</div>`; },
@@ -2644,6 +2662,8 @@ function enter(){ tok++; Q.length=0; playing=false; clearTimeout(aiT); S=V=decor
 function goHome(){ tok++; Q.length=0; playing=false; clearTimeout(aiT); clearTimeout(lesT); ui.home=true; ui.sheet=ui.invite=null; ui.over=false; NET.disconnect(); if(SND.started&&!ui.joining){ SND.stop(); SX.hold(false); } G=S=V=null; saveStore(); put('marks',''); put('lesson',''); WD.home(RM?0:900); SX.music('home'); render(); }
 // The app opens one of the flights in progress: as its Open button in Your flights does, from whatever is showing.
 window.__openSaved=id=>{ if(!games[id]) return false; ui.sheet=null; ui.pending=null; if(G&&G.gid===id&&!ui.home){ render(); return true; } if(G&&!ui.home) goHome(); openGame(id); return true; };
+// The app deletes one (its home page has asked, naming it): as the trash button in Your flights does, home first if it is open here.
+window.__deleteSaved=id=>{ if(!isSaved(id)) return false; if(G&&G.gid===id&&!ui.home) goHome(); forgetFlight(id); render(); return true; };
 
 // ---------- messages ----------
 const parts={};                                          // a route of your own arrives in two pieces, before the invite
@@ -2712,8 +2732,8 @@ const DO={close:closeSheet,toastok:()=>{ ui.toastQ.shift(); nextToast(); },confi
   joinnet:()=>{ saveName(); if(ui.nearBox) NEAR.browse(null); ui.nearBox=ui.asTable=false; ui.joinBox=!ui.joinBox; render(); const e=$('#jcode'); if(e) e.focus(); },joinnear:()=>{ saveName(); ui.asTable=ui.joinBox=false; browse(); render(); },nearjoin:d=>{ saveName(); if(/^[0-9a-z]{5}$/.test(d.g)) joinCode(d.g,true); },
   astable:()=>{ saveName(); ui.joinBox=false; ui.asTable=!ui.asTable; if(ui.asTable&&NEAR.on) browse(); else if(ui.nearBox){ ui.nearBox=false; NEAR.browse(null); } render(); const e=$('#tablebox'); if(e) e.scrollIntoView({block:'center'}); },
   joingo:()=>{ saveName(); const c=($('#jcode').value||'').trim().toLowerCase(); if(!/^[0-9a-z]{5}$/.test(c)){ snd('no'); toast('Check the code','It’s 5 letters or numbers.'); return; } ui.jcode=''; joinCode(c); },joincancel:()=>{ const g=G; if(g&&!g.mySeat){ delete games[g.gid]; delete LOOK[g.gid]; } goHome(); },seatpick:d=>pickSeat(d.s),
-  gopen:d=>openGame(d.g),gdel:d=>{ const g=games[d.g]; if(!g) return; ui.pending=()=>{ delete games[d.g]; LS.set('games',games); render(); }; openSheet({k:'confirm',title:'Delete this flight?',text:`${esc(g.names.A)} and ${esc(g.names.B)}, code ${g.gid}. It goes from this device only.`,ok:'Delete'}); },
-  pref:d=>{ prefs[d.p]=!prefs[d.p]; savePrefs(); SX.on(prefs.fx); SX.musicOn(prefs.music); snd('tap'); render(); },gfx:d=>{ prefs.gfx=d.q; savePrefs(); WD.gfx(d.q); renderLayer(); },
+  gopen:d=>openGame(d.g),gdel:d=>{ const g=games[d.g]; if(!g) return; ui.pending=()=>{ forgetFlight(d.g); render(); }; openSheet({k:'confirm',title:'Delete this flight?',text:`${esc(g.names.A)} and ${esc(g.names.B)}, code ${g.gid}. It goes from this device only.`,ok:'Delete'}); },
+  pref:d=>{ prefs[d.p]=!prefs[d.p]; savePrefs(); sounds(); snd('tap'); render(); },gfx:d=>{ prefs.gfx=d.q; savePrefs(); WD.gfx(d.q); renderLayer(); },
   talert:()=>{ prefs.alerts=!prefs.alerts; savePrefs(); NEAR.alertsChanged(); if(isNet()){ const l=alertLine(); if(l) sendAll([l]); saveStore(); } renderLayer(); },acopy:()=>{ const t=ALERT.topic(alertId()); (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast('Copied'),()=>toast(esc(t))); },atest:()=>ALERT.push(alertId(),'Lanternwing: test','Turn alerts work.',location.origin+location.pathname).then(ok=>toast(ok?'Test sent':'Couldn’t send it')),
   tnet:()=>{ if(!isNet()||NEAR.has(G.gid)) return; G.net.internet=!G.net.internet; if(G.net.internet){ NET.connect(G.gid); NET.publish(G.gid,[...fullSync(),P.msgR(G)]); } else NET.disconnect(); saveStore(); render(); },tsnd:()=>{ if(!isNet()) return; if(G.net.sound){ G.net.sound=false; SND.stop(); SX.hold(false); saveStore(); render(); } else soundOn().then(ok=>{ if(ok){ G.net.sound=true; saveStore(); render(); } }); },
   soundon:()=>soundOn().then(ok=>{ if(ok&&G) render(); }),qresend:()=>{ chirp(fullSync(Math.max(0,G.moves.length-1))); toast('Chirped again'); },
@@ -2740,7 +2760,7 @@ let touchT=0; document.addEventListener('touchend',e=>{ const n=Date.now(); if(n
 
 // ---------- start ----------
 window.__LW={get G(){ return G; },get S(){ return S; },get V(){ return V; },get playing(){ return playing; },get games(){ return games; },onText,NET,SND,P,E,AI,act,canAct,tableMay,sees,prefs,ui,lstep,jump:()=>jump(S)};
-try{ SX.init(); SX.on(prefs.fx); SX.musicOn(prefs.music); }catch(_){} try{ WD.init($('#world'),{gfx:prefs.gfx,still:RM,onMove:()=>{ if(V&&!ui.home) drawMarks(); }}); }catch(e){ console.warn(e); }
+try{ SX.init(); sounds(); }catch(_){} try{ WD.init($('#world'),{gfx:prefs.gfx,still:RM,onMove:()=>{ if(V&&!ui.home) drawMarks(); }}); }catch(e){ console.warn(e); }
 // sbox: the app's clock corner moved (an iPhone Duo opened or shut)
 const relayout=()=>{ WD.resize(); requestAnimationFrame(()=>{ remeasure(); fitScene(); if(V&&!ui.home) drawMarks(); }); }; addEventListener('resize',relayout); addEventListener('sbox',relayout); setInterval(()=>{ if(V&&!ui.home&&!document.hidden) drawMarks(); },250); document.addEventListener('visibilitychange',()=>WD.pause(document.hidden));
 if('serviceWorker' in navigator&&/^https?:/.test(location.protocol)&&!NEAR.on) navigator.serviceWorker.register('sw.js').catch(()=>{});
