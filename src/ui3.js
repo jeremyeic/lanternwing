@@ -125,7 +125,18 @@ const live2=()=>{ if(V&&!ui.home) put('top',topHTML()); const n=$('#netst'); if(
 NET.me=()=>(G&&G.gid===NET.gid&&G.net.internet&&!G.oneSeat&&G.mySeat)||'';
 
 // ---------- everything you can tap ----------
-const openSheet=s=>{ ui.sheet=s; snd('tap'); renderLayer(); }, closeSheet=()=>{ ui.sheet=null; renderLayer(); }, saveName=()=>{ const e=$('#myname'); if(e){ myName=P.cleanName(e.value); LS.set('name',myName); } };
+const openSheet=s=>{ ui.sheet=s; snd('tap'); renderLayer(); }, closeSheet=()=>{ ui.sheet=null; renderLayer(); }, saveName=()=>{ const e=$('#myname'); if(e){ const was=myName; myName=P.cleanName(e.value); LS.set('name',myName); if(myName!==was) nameToApp(); } };
+// Pocket Table's one name for every game (games-ios/docs/LAYOUT.md section 6). Once the player has set one there,
+// window.__appPlayer.name is the name here too: cleaned as the name box cleans it, saved as this game's own, and followed when
+// an appplayer event says it changed (not while the player is typing in the box; flights already started keep their names).
+// A name typed in the box here goes to the app a moment after the last key ({op:'name'}); a name saved here goes to it once at
+// start while it has none. The website has no app: nothing changes there.
+const appBridge=()=>window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.app, appName=()=>{ const p=window.__appPlayer; return p&&typeof p.name==='string'?P.cleanName(p.name):''; };
+let nameT=0, nameSent=null;
+function nameToApp(now){ clearTimeout(nameT); if(!myName||!appBridge()) return; const go=()=>{ nameSent=myName; try{ appBridge().postMessage({op:'name',name:myName}); }catch(_){} }; if(now) go(); else nameT=setTimeout(go,400); }
+function takeAppName(){ const n=appName(), e=$('#myname'); if(!n||n===myName||n===nameSent||e&&document.activeElement===e) return false; nameSent=null; myName=n; LS.set('name',n); if(e) e.value=n; return true; }
+if(!takeAppName()&&!(window.__appPlayer||{}).name&&myName) nameToApp(true);
+addEventListener('appplayer',()=>{ if(takeAppName()&&ui.sheet) renderLayer(); });
 function hostGame(via){ saveName(); const s=ui.hseat, g=makeGame({role:'host',hostSeat:s,mySeat:s,net:{internet:via!=='sound',sound:via==='sound'}}); g.names[s]=myName||'Host'; g.names[opp(s)]='Guest'; if(via==='nearby') NEAR.mark(g.gid,true); games[g.gid]=g; openGame(g.gid); sendAll([...invite(g),alertLine(g)].filter(Boolean)); openSheet({k:'link'}); }
 function localGame(lv){ saveName(); const s=ui.hseat, g=makeGame({role:'local'}); g.names={[s]:myName||(lv!=null?'You':'Player 1'),[opp(s)]:lv!=null?LEVELS[lv]:LS.get('name2','Player 2')}; if(lv!=null) g.ai={seat:opp(s),level:lv}; games[g.gid]=g; openGame(g.gid); }
 async function soundOn(){ SX.hold(true); const ok=await SND.start(); if(!ok){ SX.hold(false); toast('Sound didn’t start',esc(SND.err||'The microphone isn’t available.')); } return ok; }

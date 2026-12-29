@@ -173,11 +173,13 @@ WATCH = """(() => { const F = window.__did = {set: [], ws: 0, fetch: 0, xhr: 0, 
   const ra = window.requestAnimationFrame; window.requestAnimationFrame = function(f){ F.raf++; return ra.call(window, f); };
   if (navigator.serviceWorker){ const r = navigator.serviceWorker.register.bind(navigator.serviceWorker); navigator.serviceWorker.register = (...a) => { F.sw++; return r(...a); }; } })();"""
 DUMP = "JSON.stringify(Object.fromEntries(Object.keys(localStorage).sort().map(k=>[k,localStorage.getItem(k)])))"
-def app_ctx(b, audio=None, app=True):
+def app_ctx(b, audio=None, app=True, player=None, saved=None):
     ctx = b.new_context(viewport={'width': 393, 'height': 852}, has_touch=True, service_workers='block', reduced_motion='reduce')
     ctx.add_init_script(f"self.__RELAY='http://127.0.0.1:{rel.server_address[1]}'; if(!localStorage.getItem('lanternwing.prefs')) localStorage.setItem('lanternwing.prefs','{{\"fast\":true}}')")
+    if saved is not None: ctx.add_init_script("if(!localStorage.getItem('lanternwing.name')) localStorage.setItem('lanternwing.name', %s)" % json.dumps(json.dumps(saved)))
     if app: ctx.add_init_script(APP)
     if audio is not None: ctx.add_init_script('window.__appAudio=' + json.dumps(audio))
+    if player is not None: ctx.add_init_script('window.__appPlayer=' + json.dumps(player))
     ctx.add_init_script(WATCH); return ctx
 def app_page(ctx, q='', name='app'):
     pg = ctx.new_page(); stop = ('appdelete:', 'applist:')                 # how ?appdelete and ?applist stop the page, on purpose
@@ -261,6 +263,42 @@ def t_app_sound(b):
     tell(pg, {'fx': True, 'music': True}); f = bell(pg); check('sound: app effects on again, effects play', f >= 1, f)
     pg.evaluate("SFX.play('home')"); pg.wait_for_timeout(60); tell(pg, {'fx': False, 'music': True}, 300); s = st(pg)
     check('sound: app effects off, the effects stop at once and the music plays on', s['fx'] == 0 and s['playing'] == 'home', s); ctx.close()
+def t_app_name(b):
+    """Pocket Table's one name for every game (LAYOUT.md section 6)."""
+    names = lambda pg: [m[1]['name'] for m in sent(pg, 'name')]
+    saved = lambda pg: pg.evaluate('JSON.parse(localStorage.getItem("lanternwing.name")||"null")')
+    box = lambda pg: pg.input_value('#myname')
+    def tell(pg, name): pg.evaluate('(n)=>{ window.__appPlayer={name:n}; dispatchEvent(new Event("appplayer")); }', name); pg.wait_for_timeout(150)
+    ctx = app_ctx(b, player={'name': 'Jeremy Long!'}, saved='Old'); pg = app_page(ctx, '', 'name')
+    check('name: the app’s name is the name here, cleaned and shortened as the box does, and saved', box(pg) == 'Jeremy L' and saved(pg) == 'Jeremy L', (box(pg), saved(pg)))
+    check('name: and nothing is told back at start', names(pg) == [], names(pg))
+    pg.locator('[data-act=local]').first.click(); pg.wait_for_function('()=>window.__LW.G&&!window.__LW.ui.home'); gid = lw(pg, 'X.G.gid')
+    check('name: a new flight uses it', 'Jeremy L' in lw(pg, 'Object.values(X.G.names)'), lw(pg, 'X.G.names'))
+    pg.locator('[data-act=menu]').first.click(); pg.locator('#lsheet [data-act=players]').first.click(); pg.fill('#rnB', 'Kim'); pg.locator('#lsheet [data-act=rename]').first.click(); pg.wait_for_timeout(600)
+    check('name: the other seat’s name on one device is not the app’s', names(pg) == [] and 'Kim' in lw(pg, 'Object.values(X.G.names)'), names(pg))
+    pg.locator('[data-act=menu]').first.click(); pg.locator('#lsheet [data-act=home]').first.click(); pg.wait_for_function('()=>window.__LW.ui.home')
+    tell(pg, 'Ana'); check('name: appplayer: the box and the saved name follow', box(pg) == 'Ana' and saved(pg) == 'Ana', (box(pg), saved(pg)))
+    check('name: and the flight already started keeps its names', lw(pg, f'X.games["{gid}"].names').get('A') == 'Jeremy L' or lw(pg, f'X.games["{gid}"].names').get('B') == 'Jeremy L', lw(pg, f'X.games["{gid}"].names'))
+    check('name: and nothing is told back', names(pg) == [], names(pg))
+    pg.locator('#myname').click(); pg.keyboard.press('ControlOrMeta+a'); pg.keyboard.type('Bea!x', delay=60); pg.wait_for_timeout(800)
+    check('name: typing a name tells the app once, cleaned, a moment after the last key', names(pg) == ['Beax'] and saved(pg) == 'Beax', names(pg))
+    tell(pg, 'Zed'); check('name: an app name is not taken while the player is typing in the box', box(pg) == 'Bea!x' and saved(pg) == 'Beax', (box(pg), saved(pg)))
+    pg.locator('h1').first.click(); tell(pg, 'Zed'); check('name: but is once they have stopped', box(pg) == 'Zed' and saved(pg) == 'Zed' and names(pg) == ['Beax'], (box(pg), names(pg)))
+    pg.locator('[data-act=hostnet]').first.click(); pg.wait_for_function('()=>window.__LW.G&&!window.__LW.ui.home')
+    check('name: hosting uses the app’s name', lw(pg, 'X.G.names[X.G.mySeat]') == 'Zed', lw(pg, 'X.G.names')); ctx.close()
+    ctx = app_ctx(b, player={'name': ''}, saved='Cyd'); pg = app_page(ctx, '', 'name'); pg.wait_for_timeout(300)
+    check('name: the app has none: the saved name is told once at start', names(pg) == ['Cyd'] and box(pg) == 'Cyd', names(pg))
+    for q in ('?applist=1', '?appdelete=zzzzz'):
+        x = app_page(ctx, q, 'name'); x.wait_for_timeout(600); check(f'name: not in {q} loads', names(x) == [] and x.evaluate('window.__did.set') == [], (names(x), x.evaluate('window.__did.set'))); x.close()
+    ctx.close()
+    ctx = app_ctx(b, player={'name': 'Eve'}, saved='Cyd')
+    for q in ('?applist=1', '?appdelete=zzzzz'):
+        x = app_page(ctx, q, 'name'); x.wait_for_timeout(600); check(f'name: {q} doesn’t take the app’s name either', x.evaluate('JSON.parse(localStorage.getItem("lanternwing.name"))') == 'Cyd' and x.evaluate('window.__did.set') == [], x.evaluate('window.__did.set')); x.close()
+    ctx.close()
+    ctx = app_ctx(b, player={'name': ''}); pg = app_page(ctx, '', 'name'); pg.wait_for_timeout(300); check('name: no name anywhere: nothing is told', names(pg) == [], names(pg)); ctx.close()
+    ctx = app_ctx(b, app=False, saved='Dee'); pg = app_page(ctx, '', 'web'); pg.locator('#myname').fill('Fay'); pg.locator('[data-act=local]').first.click(); pg.wait_for_function('()=>window.__LW.G&&!window.__LW.ui.home')
+    check('website: the name box works as before', 'Fay' in lw(pg, 'Object.values(X.G.names)'), lw(pg, 'X.G.names'))
+    check('website: and it is saved as before', pg.evaluate('JSON.parse(localStorage.getItem("lanternwing.name"))') == 'Fay'); ctx.close()
 with sync_playwright() as p:
     PW = p; b = p.chromium.launch(channel='chrome'); want = sys.argv[1:]
     for n, f in list(globals().items()):
