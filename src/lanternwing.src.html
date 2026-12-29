@@ -80,6 +80,41 @@ function parse(t){
 return {encode,decode,step,replay,fresh,made,check,shortHash,stateHash,newGid,cleanName,msgN,msgO,msgJ,msgM,msgX,msgY,msgA,msgR,parse,fnv};
 })();
 /*@@PROTO-END@@*/
+// ===== GAMES IN PROGRESS, for the Pocket Table app's home page (games-ios/docs/LAYOUT.md) =====
+// ONGOING builds the list from the saved flights as they are stored (with the rules above to see whose turn it is), and
+// needs nothing else on the page: so with ?applist=1 the app's hidden view gets the list here and the page stops at once,
+// before the transports, the sound or the scene start (no connection, writes, WebGL or animation). On the website there is
+// no app to tell, and none of this does anything.
+const ONGOING = (() => {
+  const seen = new Map();                               // a flight's last state, by its code and moves
+  function state(g){
+    const k = g.gid + ':' + (g.route || '') + ':' + (g.moves || []).join(',');
+    if (!seen.has(k)){ let s = null; try { s = P.replay(g); } catch (_) {} seen.set(k, s); if (seen.size > 60) seen.delete(seen.keys().next().value); }
+    return seen.get(k);
+  }
+  // gs: the saved flights; near(gid): is that flight played nearby
+  function list(gs, near){
+    return Object.values(gs || {}).filter(g => g && g.gid && g.names && !g.lesson && !g.done).map(g => {
+      const s = g.known && Array.isArray(g.moves) ? state(g) : null;
+      if (s && s.over) return null;                       // a flight that has ended is not in progress
+      const mode = g.ai ? 'Vs computer' : g.role === 'local' ? 'One device' : g.table ? 'Table' : near(g.gid) ? 'Nearby' : 'Online';
+      const e = {id: g.gid, title: `${String(g.names.A || '')} and ${String(g.names.B || '')}`, detail: String(g.sum || ''), mode, at: g.updated || g.created || 0};
+      // whose turn: rolling is for either crew member, placing for the one whose turn it is
+      if ((mode === 'Online' || mode === 'Nearby') && g.mySeat && s) e.turn = g.oneSeat ? g.oneSeat === g.mySeat : s.phase === 'talk' || s.cur === g.mySeat;
+      return e;
+    }).filter(Boolean).sort((a, b) => b.at - a.at).slice(0, 20);
+  }
+  function tell(gs, near){
+    try { const a = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.app; if (a) a.postMessage({op: 'ongoing', list: list(gs, near)}); } catch (_) {}
+  }
+  return {list, tell};
+})();
+if (/[?&]applist=1/.test(location.search)) {
+  let gs = {}, nb = [];
+  try { gs = JSON.parse(localStorage.getItem('lanternwing.games') || '{}') || {}; nb = JSON.parse(localStorage.getItem('near.gids') || '[]') || []; } catch (_) {}
+  ONGOING.tell(gs, gid => nb.includes(gid));          // near.gids: the NEAR block's own list of the flights played nearby
+  throw new Error('applist: the list is told, nothing else runs');
+}
 /*@@NET-BEGIN@@*/
 // ===== TRANSPORTS: internet relay (the game relay, a small Cloudflare Worker) and sound (ggwave) =====
 const sleep = ms => new Promise(r => setTimeout(r, ms));

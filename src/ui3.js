@@ -7,16 +7,16 @@ function homeHTML(){
   const list=Object.values(games).sort((a,b)=>(b.updated||0)-(a.updated||0)), cur=list.find(g=>!g.done&&(g.mySeat||g.table||g.role!=='join')), R=E.routeOf(prefs.route);
   const code=`<div class="row1"><input id="jcode" maxlength="5" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="e.g. k3x9q" aria-label="Game code" value="${esc(ui.jcode||'')}">${btn('joingo','Join','','main')}</div>`, nearby=`<div id="nearlist">${NEAR.on?nearListHTML():''}</div>`;
   const side=(s,t)=>`<button class="side ${s} ${ui.hseat===s?'on':''}" data-act="hseat" data-s="${s}" aria-pressed="${ui.hseat===s}"><b>${SIDE[s]}</b><small>${t}</small></button>`;
-  return `<div class="hbar">${NEAR.on?'<button class="tx" data-act="apphome">‹ All games</button>':'<span></span>'}<button class="ib" data-act="settings" aria-label="Settings">${ic('gear')}</button></div><h1>Lanternwing</h1><p class="tag">A night flight for two.<br>Home together, or not at all.</p><div class="col">
+  return `<div class="hbar">${NEAR.on?'<button class="tx" data-act="apphome">‹ All games</button>':'<span></span>'}<button class="ib" data-act="settings" aria-label="Settings">${ic('gear')}</button></div><h1>Lanternwing</h1><p class="tag">A night flight for two.<br>Home together, or not at all.</p><div class="col"><div class="c1">
   ${cur?hb('gopen','again','Carry on',esc(cur.sum||''),'main',`data-g="${cur.gid}"`):prefs.seen.lesson?'':hb('lesson','bulb','Learn to fly','A few minutes, played through with you','main','data-n="0"')}
   <div class="pan"><div class="sides" role="group" aria-label="Your seat">${side('A','Floats, one lamp')}${side('B','Straps, two lamps')}</div>${hb('routes','book',esc(R.name),`${TIER[R.tier]}${R.tw.length?' · '+twists(R):''} · ${rec(R.id)}`,'flat')}</div>
-  ${hb('solosheet','chip','Fly with the computer','Three levels of crewmate')}<div class="pair">${hb('hostnet','globe','Host online')}${hb('joinnet','join','Join online')}</div>${ui.joinBox&&!ui.asTable?`<div class="pan"><p>The code from the other device</p>${code}</div>`:''}
+  ${hb('solosheet','chip','Fly with the computer','Three levels of crewmate')}</div><div class="c2"><div class="pair">${hb('hostnet','globe','Host online')}${hb('joinnet','join','Join online')}</div>${ui.joinBox&&!ui.asTable?`<div class="pan"><p>The code from the other device</p>${code}</div>`:''}
   ${NEAR.on?`<div class="pair">${hb('hostnear','near','Host nearby')}${hb('joinnear','join','Join nearby')}</div>`:''}${ui.nearBox&&!ui.asTable?`<div class="pan"><p>Games open nearby</p>${nearby}</div>`:''}
   <div class="pair">${hb('local','pass','One device')}${SND.available()?hb('soundsheet','sound','By sound'):''}</div>
   ${hb('astable','eye','Use this device as the table','Shows the boat to both of you, never your dice')}${ui.asTable?`<div class="pan" id="tablebox"><p>Lay it where you can both see it, then enter the game’s code.</p>${code}${ui.nearBox?nearby:''}</div>`:''}
   <div class="pan"><label for="myname">Your name</label><input id="myname" maxlength="8" value="${esc(myName)}" placeholder="Up to 8 letters" autocomplete="off"></div>
   ${list.length?`<div class="pan"><b>Your flights</b>${list.map(g=>`<div class="gl"><div><b>${esc(g.names.A)} and ${esc(g.names.B)}</b><small>${esc(g.sum||'')}<br>${g.ai?'Computer':g.role==='local'?'One device':(g.table?'Table, ':'')+(g.net.internet?NEAR.word(g.gid):g.net.sound?'Sound':'Not linked')}, code ${g.gid}</small></div>${btn('gopen','Open','','',`data-g="${g.gid}"`)}<button class="ib" data-act="gdel" data-g="${g.gid}" aria-label="Delete">${ic('trash')}</button></div>`).join('')}</div>`:''}
-  <div class="pair">${hb('lessons','bulb','Lessons')}${hb('guide','book','Guide')}</div></div>`; }
+  <div class="pair">${hb('lessons','bulb','Lessons')}${hb('guide','book','Guide')}</div></div></div>`; }
 function nearListHTML(){ const l=NEAR.rooms; return l.length?l.map(r=>`<div class="gl"><div><b>${esc(r.label||'A flight')}</b><small>code ${esc(r.gid)}</small></div>${btn('nearjoin','Join','','',`data-g="${esc(r.gid)}"`)}</div>`).join(''):'<p>Looking… On the other device, open Lanternwing and tap <b>Host nearby</b>.</p>'; }
 
 // ---------- layers ----------
@@ -76,6 +76,8 @@ function openGame(gid){ G=games[gid]; if(!G) return; if(ui.nearBox) NEAR.browse(
   if(looking(G)&&G.net.internet&&!LOOK[G.gid]) startLook(G); if(isNet()&&(G.mySeat||G.table)&&G.net.internet) NET.publish(G.gid,[alertLine(),P.msgR(G)].filter(Boolean)); }
 function enter(){ tok++; Q.length=0; playing=false; clearTimeout(aiT); S=V=decorate(safeReplay(G)); applied=G.moves.length; Object.assign(ui,{home:false,over:false,overSeen:S.over?G.gid:null,sheet:null,sel:null,aim:null,open:-1,cap:'',invite:null}); WD.board(RM?0:900); WD.sync(model(V),{quiet:true}); saveStore(); render(); after(); }
 function goHome(){ tok++; Q.length=0; playing=false; clearTimeout(aiT); clearTimeout(lesT); ui.home=true; ui.sheet=ui.invite=null; ui.over=false; NET.disconnect(); if(SND.started&&!ui.joining){ SND.stop(); SX.hold(false); } G=S=V=null; saveStore(); put('marks',''); put('lesson',''); WD.home(RM?0:900); SX.music('home'); render(); }
+// The app opens one of the flights in progress: as its Open button in Your flights does, from whatever is showing.
+window.__openSaved=id=>{ if(!games[id]) return false; ui.sheet=null; ui.pending=null; if(G&&G.gid===id&&!ui.home){ render(); return true; } if(G&&!ui.home) goHome(); openGame(id); return true; };
 
 // ---------- messages ----------
 const parts={};                                          // a route of your own arrives in two pieces, before the invite
@@ -173,8 +175,10 @@ let touchT=0; document.addEventListener('touchend',e=>{ const n=Date.now(); if(n
 // ---------- start ----------
 window.__LW={get G(){ return G; },get S(){ return S; },get V(){ return V; },get playing(){ return playing; },get games(){ return games; },onText,NET,SND,P,E,AI,act,canAct,tableMay,sees,prefs,ui,lstep,jump:()=>jump(S)};
 try{ SX.init(); SX.on(prefs.fx); SX.musicOn(prefs.music); }catch(_){} try{ WD.init($('#world'),{gfx:prefs.gfx,still:RM,onMove:()=>{ if(V&&!ui.home) drawMarks(); }}); }catch(e){ console.warn(e); }
-addEventListener('resize',()=>{ WD.resize(); requestAnimationFrame(()=>{ remeasure(); fitScene(); if(V&&!ui.home) drawMarks(); }); }); setInterval(()=>{ if(V&&!ui.home&&!document.hidden) drawMarks(); },250); document.addEventListener('visibilitychange',()=>WD.pause(document.hidden));
+// sbox: the app's clock corner moved (an iPhone Duo opened or shut)
+const relayout=()=>{ WD.resize(); requestAnimationFrame(()=>{ remeasure(); fitScene(); if(V&&!ui.home) drawMarks(); }); }; addEventListener('resize',relayout); addEventListener('sbox',relayout); setInterval(()=>{ if(V&&!ui.home&&!document.hidden) drawMarks(); },250); document.addEventListener('visibilitychange',()=>WD.pause(document.hidden));
 if('serviceWorker' in navigator&&/^https?:/.test(location.protocol)&&!NEAR.on) navigator.serviceWorker.register('sw.js').catch(()=>{});
-{ const q=new URLSearchParams(location.search), g=q.get('g'), s=q.get('s'), h=q.get('h'), r=q.get('r'); if(g) try{ history.replaceState(null,'',location.pathname); }catch(_){}
+{ const q=new URLSearchParams(location.search), g=q.get('g'), s=q.get('s'), h=q.get('h'), r=q.get('r'), o=q.get('open'); if(g||o) try{ history.replaceState(null,'',location.pathname); }catch(_){}
   if(/^[0-9a-z]{5}$/.test(g||'')&&/^[AB]$/.test(s||'')&&/^[AB]$/.test(h||'')){ const kn=E.ROUTES.some(x=>x.id===r)||E.readRoute(r), o={role:s===h?'host':'join',hostSeat:h,mySeat:s,joined:true,sentJ:true,names:{A:P.cleanName(q.get('a'))||'Player 1',B:P.cleanName(q.get('b'))||'Player 2'}}; if(!games[g]) games[g]=makeGame({gid:g,...o,net:{internet:true,sound:false},...(kn?{route:r,known:true}:{known:false})}); else { games[g].net.internet=true; if(!games[g].mySeat&&!games[g].table) Object.assign(games[g],o); } openGame(g); }
-  else { const c=LS.get('cur',null); if(c&&games[c]) openGame(c); else { WD.home(0); SX.music('home'); render(); } } }
+  else { const c=o&&games[o]?o:LS.get('cur',null); if(c&&games[c]) openGame(c); else { WD.home(0); SX.music('home'); render(); } } }
+tellOngoing();

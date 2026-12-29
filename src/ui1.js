@@ -3,7 +3,9 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const {opp,SIDE} = E;
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const LS = {get(k,d){ try{ const v=localStorage.getItem('lanternwing.'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } }, set(k,v){ try{ localStorage.setItem('lanternwing.'+k,JSON.stringify(v)); }catch(e){} }};
+const LS = {get(k,d){ try{ const v=localStorage.getItem('lanternwing.'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } }, set(k,v){ try{ localStorage.setItem('lanternwing.'+k,JSON.stringify(v)); }catch(e){} if(k==='games') soonTell(); }};
+// Pocket Table's list of flights in progress (ONGOING, before the transports): told at start and a moment after the saved flights change.
+let tellT=0; const tellOngoing = () => ONGOING.tell(games,NEAR.has), soonTell = () => { clearTimeout(tellT); tellT=setTimeout(tellOngoing,250); };
 const prefs = Object.assign({coach:true,hide:true,sure:true,alerts:false,seen:{},fx:true,music:true,haptic:true,gfx:'auto',fast:false,lvl:1,route:'a',made:''},LS.get('prefs',{})||{});
 const savePrefs = () => LS.set('prefs',prefs);
 function alertId(){ let id=LS.get('alertId',null); if(!/^[0-9a-z]{8}$/.test(id||'')){ id=[...crypto.getRandomValues(new Uint8Array(8))].map(x=>(x%36).toString(36)).join(''); LS.set('alertId',id); } return id; }
