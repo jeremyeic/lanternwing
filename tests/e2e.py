@@ -211,6 +211,14 @@ def t_app_delete(b):
     pg.locator('[data-act=local]').first.click(); pg.wait_for_function('()=>!window.__LW.ui.home'); pg.locator('[data-act=menu]').first.click(); pg.locator('#lsheet [data-act=home]').first.click()
     pg.locator('#home [data-act=gdel]').first.click(); pg.locator('#lsheet [data-act=confirmok]').first.click(); pg.wait_for_timeout(400)
     check('app: the trash button deletes as before', lw(pg, 'Object.keys(X.games).length') == 0 and ids(sent(pg, 'ongoing')[-1]) == [])
+    # a flight hosted nearby, open on the page, its log switched once (a version other than the first): home first, so it closes with that version
+    pg.locator('[data-act=hostnear]').first.click(); pg.wait_for_function('()=>window.__LW.G&&!window.__LW.ui.home'); gid = lw(pg, 'X.G.gid')
+    if pg.locator('#lsheet .x').count(): pg.locator('#lsheet .x').first.click()
+    lw(pg, f'(X.games["{gid}"].ver="000002",1)'); n = len(sent(pg)); ok = pg.evaluate(f'window.__deleteSaved("{gid}")'); pg.wait_for_timeout(500)
+    closes = [m[1] for m in sent(pg)[n:] if m[0] == 'nearby' and m[1].get('op') == 'close']
+    st = pg.evaluate(f'(g=>[g in JSON.parse(localStorage.getItem("lanternwing.games")), JSON.parse(localStorage.getItem("near.gids")||"[]").includes(g), JSON.parse(localStorage.getItem("near.hosts")||"[]").includes(g)])("{gid}")')
+    check('app: deleting the open nearby flight goes home, and it and its marks go', ok is True and lw(pg, 'X.ui.home&&!X.G&&Object.keys(X.games).length===0') and st == [False, False, False], (ok, st))
+    check('app: and it leaves the nearby flight first, with its own version', len(closes) == 1 and closes[0].get('gid') == gid and closes[0].get('ver') == '000002', sent(pg)[n:])
     ctx.close()
 def t_app_appdelete(b):
     ctx = app_ctx(b); pg = app_page(ctx); local, ai, near = three_flights(pg); pg.wait_for_timeout(400); pg.close()
