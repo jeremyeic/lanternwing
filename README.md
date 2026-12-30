@@ -41,4 +41,4 @@ NET, NEAR, SYNC, SND and ALERT in the page are shared with the other games: chan
 ## Tests
 - `python3 tests/run_engine.py` rules, move codes, random flights; `python3 tests/run_engine.py balance [level] [flights]` how often each route is won
 - `python3 tests/run_lessons.py` every lesson step is a legal move and says what happens
-- `tests/e2e.py` (needs Playwright) two devices, the table, seats, no internet, alerts, one device; `tests/shots.py` and `tests/sheets.py` take pictures
+- `tests/e2e.py` (needs Playwright) two devices, the table, seats, no internet, alerts, one device; `tests/sideways.py` the picture when it is opened with an iPhone already sideways; `tests/shots.py` and `tests/sheets.py` take pictures
