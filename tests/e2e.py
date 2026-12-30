@@ -299,6 +299,121 @@ def t_app_name(b):
     ctx = app_ctx(b, app=False, saved='Dee'); pg = app_page(ctx, '', 'web'); pg.locator('#myname').fill('Fay'); pg.locator('[data-act=local]').first.click(); pg.wait_for_function('()=>window.__LW.G&&!window.__LW.ui.home')
     check('website: the name box works as before', 'Fay' in lw(pg, 'Object.values(X.G.names)'), lw(pg, 'X.G.names'))
     check('website: and it is saved as before', pg.evaluate('JSON.parse(localStorage.getItem("lanternwing.name"))') == 'Fay'); ctx.close()
+# ---------- Report a problem (games-ios docs/LAYOUT.md section 7) ----------
+RSHOTS = os.environ.get('RSHOTS')        # a folder for two pictures of the sheet at 393x852, if wanted
+def t_report(b):
+    """From home, the flight's menu, the table device's menu and the wait for a flight; with a picture; unticked; recent
+    errors; keys stay in the sheet; refused, kept while offline and sent later; and in the app (the app takes the picture)."""
+    RELAY.reports.clear(); RELAY.report_status = 0
+    try: _t_report(b)
+    finally: RELAY.report_status = 0; RELAY.come_up()
+def _t_report(b):
+    a = Dev(b, 'Rep'); L = a.p.locator
+    sheet = lambda: L('#report-sheet')
+    say = lambda: a.p.evaluate('() => { const h = document.querySelector("#report-sheet"); return h && h.shadowRoot ? h.shadowRoot.querySelector(".say").textContent : null; }')
+    says = lambda w: a.p.wait_for_function('w => { const h = document.querySelector("#report-sheet"); return !!h && !!h.shadowRoot && h.shadowRoot.querySelector(".say").textContent.includes(w); }', arg=w, timeout=8000)
+    queue = lambda: json.loads(a.p.evaluate("() => localStorage.getItem('report.queue.v1')") or '[]')
+    def send(text): L('#report-sheet textarea').fill(text); L('#report-sheet .go').click()
+    def got(n, t=8):
+        t0 = time.time()
+        while time.time() - t0 < t and len(RELAY.reports) < n: time.sleep(0.1)
+        return len(RELAY.reports) >= n
+    def gone(): return a.wait('!document.querySelector("#report-sheet")', 5)
+    def menu(d=a): d.tap('[data-act=menu]'); d.tap('#lsheet [data-act=report]')
+    a.p.fill('#myname', 'Ann'); build = a.p.evaluate('() => document.querySelector("meta[name=build]").content')
+    # home
+    a.tap('#home [data-act=report]')
+    check('report: the home screen opens the sheet', sheet().count() == 1 and L('#report-sheet h2').inner_text() == 'Report a problem')
+    check('report: Send waits for words', L('#report-sheet .go').is_disabled())
+    L('#report-sheet input[type=file]').set_input_files(os.path.join(ROOT, 'icon-512.png'))
+    a.p.wait_for_function('() => { const i = document.querySelector("#report-sheet").shadowRoot.querySelector(".pic img"); return i && !i.hidden; }')
+    send('The home screen looks odd'); ok = got(1); r = RELAY.reports[0] if ok else {}
+    check('report: from home it reaches the relay', ok and r.get('game') == 'lanternwing' and r.get('where') == 'web' and r.get('text') == 'The home screen looks odd', {k: r.get(k) for k in ('game', 'where', 'text')})
+    check('report: with the build, the screen and the picture', r.get('build') == build and r.get('device', {}).get('w') == 393 and (r.get('shot') or '').startswith('data:image/jpeg') and len(r['shot']) < 600000, (r.get('build'), build, len(r.get('shot') or '')))
+    st = r.get('state') or {}
+    check('report: at home the state says so', st.get('home') is True and st.get('game') is None and 'prefs' in st, st)
+    check('report: the sheet closes after "Sent"', gone())
+    # a flight on one device, from the menu: the menu closes first, the flight goes with it
+    a.tap('[data-act=local]'); a.wait('X.G&&!X.ui.home'); a.tap('[data-act=roll]'); a.wait('!X.playing&&X.S.phase==="play"')
+    menu(); check('report: the menu closes, the sheet opens', sheet().count() == 1 and a.ev('X.ui.sheet') is None)
+    a.p.keyboard.press('Escape'); check('report: Escape closes it', sheet().count() == 0)
+    menu(); L('#report-sheet .no').click(); check('report: and so does Cancel', sheet().count() == 0)
+    a.p.evaluate("() => { const G = window.__LW.G; G.alertIds = {B: 'alrt7k2q'}; G.sentA = 'mine3333'; G.xtest = {deep: [{nonce: 'nnc4w8', nonces: ['nnc5'], alertId: 'alrt9z', alertTopic: 'tp1', pushToken: 'ptk1', deviceToken: 'dtk1'}]}; }")
+    menu(); send('A move went wrong'); ok = got(2); r = RELAY.reports[1] if ok else {}
+    a.p.evaluate('() => { delete window.__LW.G.alertIds; delete window.__LW.G.xtest; delete window.__LW.G.sentA; }')
+    st = r.get('state') or {}; g = st.get('game') or {}; dump = json.dumps(st)
+    check('report: no seat or alert secrets in it, at any depth', ok and 'xtest' in g and not any(k in dump for k in ('alertIds', 'nonce', 'alertId', 'alertTopic', 'pushToken', 'deviceToken', 'alrt7k2q', 'nnc4w8', 'ptk1')), g.get('xtest'))
+    check('report: nor this device\u2019s own alert id (sentA)', ok and 'mine3333' not in dump and g.get('sentA') == 'set', g.get('sentA'))
+    check('report: from a flight, its record goes with it', ok and st.get('home') is False and g.get('gid') == a.ev('X.G.gid') and g.get('moves') == a.ev('X.G.moves') and len(g.get('moves') or []) >= 1 and st.get('hash') == a.ev('X.P.stateHash(X.S)') and st.get('mode') == 'one device', (st.get('mode'), g.get('gid'), g.get('moves')))
+    check('report: with the player\u2019s name', r.get('name') == 'Ann', r.get('name'))
+    gone(); menu(); L('#report-sheet input.st').uncheck(); send('No game please'); ok = got(3)
+    check('report: unticked, no game goes', ok and RELAY.reports[2].get('state') is None and RELAY.reports[2].get('text') == 'No game please')
+    gone()
+    # keys typed into the sheet never reach the flight: a die is picked up, and stays so
+    a.tap('[data-act=peek]'); a.tap('.mine .die'); a.wait('X.ui.sel!=null')
+    look = '()=>{const X=window.__LW;return JSON.stringify([X.G.moves,X.S.v,X.ui.sel,X.ui.aim,X.ui.open,X.ui.sheet])}'
+    before = a.p.evaluate(look); menu(); L('#report-sheet textarea').click()
+    for k in ['t', 'a', 'k', 'e', 'Space', 'Enter', '1', 'Backspace', 'ArrowLeft', 'u']: a.p.keyboard.press(k)
+    typed = L('#report-sheet textarea').input_value()
+    check('report: typing in the sheet stays in the sheet', typed == 'take u\n', repr(typed))
+    a.p.keyboard.press('Escape'); check('report: and the flight is as it was (the die still picked up)', a.p.evaluate(look) == before and a.ev('X.ui.sel') is not None, before)
+    # the table device's menu, and the wait for a flight that hasn't been found
+    h = Dev(b, 'RepHost'); code = h.host('Hal'); t = Dev(b, 'RepTable'); t.table(code); t.wait('X.G&&X.G.table&&X.G.hostSeat&&!X.G.mySeat'); settle(h, t)
+    menu(t); check('report: the table device\u2019s menu has it too', t.p.locator('#report-sheet').count() == 1 and t.ev('X.ui.sheet') is None)
+    t.p.locator('#report-sheet textarea').fill('The table is stuck'); t.p.locator('#report-sheet .go').click(); ok = got(4); r = RELAY.reports[3] if ok else {}
+    st = r.get('state') or {}; g = st.get('game') or {}
+    check('report: from the table, its record goes with it', ok and st.get('mode') == 'table' and g.get('gid') == code and g.get('table') is True, (st.get('mode'), g.get('gid')))
+    w = Dev(b, 'RepWait'); w.join('Wes', 'zzzzz'); check('report: waiting for a flight that isn\u2019t there, a way to report it', w.wait('document.querySelector("#lbase [data-act=report]")', 6))
+    w.tap('#lbase [data-act=report]'); w.p.locator('#report-sheet textarea').fill('Can\u2019t find the flight'); w.p.locator('#report-sheet .go').click(); ok = got(5); r = RELAY.reports[4] if ok else {}
+    check('report: and the code it waits for goes with it', ok and (r.get('state') or {}).get('cur') == 'zzzzz' and ((r.get('state') or {}).get('game') or {}).get('role') == 'join', (r.get('state') or {}).get('cur'))
+    for d in (h, t, w): d.ctx.close()
+    check('report: no errors on the page before the ones made on purpose', not [e for e in ERRS if e.startswith('Rep')], ERRS[:3])
+    # an error on the page is in the next report
+    a.p.evaluate('() => setTimeout(() => { throw new Error("boom in a test"); })'); time.sleep(0.3)
+    menu(); send('After an error'); ok = got(6)
+    check('report: recent errors go with it', ok and any('boom in a test' in e for e in RELAY.reports[5].get('errors', [])), RELAY.reports[5].get('errors') if ok else None)
+    gone()
+    # an older relay (no /report yet) refuses it: kept, never "Sent"; one that says it isn't a report: refused, dropped
+    RELAY.report_status = 404
+    menu(); send('An old relay'); says('Kept on this device')
+    check('report: a relay without /report: kept, not "Sent"', len(queue()) == 1, say())
+    gone(); RELAY.report_status = 400
+    menu(); send('Not a report'); says('refused')
+    check('report: refused as not a report: dropped, says so', a.p.evaluate("() => localStorage.getItem('report.queue.v1')") is None, say())
+    RELAY.report_status = 0; gone()
+    # no internet: kept on the device, sent on the next load once it's back
+    RELAY.go_down()
+    menu(); send('Sent while offline'); says('Kept on this device')
+    check('report: offline, it is kept', len(RELAY.reports) == 6 and len(queue()) == 1, say())
+    RELAY.come_up(); a.p.reload(); a.wait('X.G'); ok = got(7, 12)
+    check('report: back online, it goes by itself', ok and RELAY.reports[6].get('text') == 'Sent while offline' and a.p.evaluate("() => localStorage.getItem('report.queue.v1')") is None)
+    a.ctx.close()
+    # what was made on purpose (the thrown error, the refusals, the relay down) is not a fault of the page
+    ERRS[:] = [e for e in ERRS if not (e.startswith('Rep: ') and ('boom in a test' in e or 'Failed to load resource' in e))]
+    # in the app: the app takes the picture and sends it (op snap, then op report)
+    ctx = app_ctx(b, player={'name': 'Zed'}); pg = app_page(ctx, '', 'appreport'); pg.locator('#home [data-act=report]').click()
+    check('report: in the app, the app is asked for a picture', bool(pg.wait_for_function('() => window.__sent.some(m => m[1].op === "snap")', timeout=3000)))
+    pg.evaluate('() => window.__reportSnapped("data:image/jpeg;base64,/9j/4AAQ")'); pg.wait_for_selector('#report-sheet input.sh', timeout=3000)
+    check('report: in the app there is no file box, a picture box instead', pg.locator('#report-sheet input[type=file]').count() == 0)
+    pg.locator('#report-sheet textarea').fill('From the app'); pg.locator('#report-sheet .go').click()
+    pg.wait_for_function('() => window.__sent.some(m => m[1].op === "report")', timeout=3000)
+    m = ([x[1] for x in sent(pg, 'report')] or [{}])[0]; rp = m.get('report') or {}
+    check('report: the app is handed it, picture asked for', rp.get('game') == 'lanternwing' and rp.get('text') == 'From the app' and m.get('shot') is True and rp.get('where') == 'app' and rp.get('name') == 'Zed', m)
+    check('report: nothing went to the relay from the page', len(RELAY.reports) == 7)
+    pg.evaluate('() => window.__reportDone({sent: true})')
+    check('report: the app says sent: the sheet says so', bool(pg.wait_for_function('() => /Sent/.test(document.querySelector("#report-sheet").shadowRoot.querySelector(".say").textContent)', timeout=3000)))
+    ctx.close()
+    # with RSHOTS set, pictures at 393x852: the sheet from the flight's menu and from home
+    if RSHOTS:
+        os.makedirs(RSHOTS, exist_ok=True)
+        ctx = b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=2, has_touch=True, service_workers='block', reduced_motion='reduce')
+        ctx.add_init_script(f"self.__RELAY='http://127.0.0.1:{rel.server_address[1]}'; if(!localStorage.getItem('lanternwing.prefs')) localStorage.setItem('lanternwing.prefs','{{\"fast\":true}}')")
+        pg = ctx.new_page(); pg.on('pageerror', lambda e: ERRS.append(f'shots: {e}')); pg.goto(URL); pg.wait_for_timeout(400)
+        pg.locator('#home [data-act=report]').click(); pg.wait_for_selector('#report-sheet textarea'); pg.wait_for_timeout(400)
+        pg.screenshot(path=os.path.join(RSHOTS, 'lanternwing-home.png')); pg.keyboard.press('Escape')
+        pg.locator('[data-act=local]').first.click(); pg.wait_for_function('()=>window.__LW.G&&!window.__LW.ui.home'); pg.wait_for_timeout(600)
+        pg.locator('[data-act=menu]').first.click(); pg.locator('#lsheet [data-act=report]').click(); pg.wait_for_selector('#report-sheet textarea'); pg.wait_for_timeout(400)
+        pg.screenshot(path=os.path.join(RSHOTS, 'lanternwing-menu.png')); ctx.close()
 with sync_playwright() as p:
     PW = p; b = p.chromium.launch(channel='chrome'); want = sys.argv[1:]
     for n, f in list(globals().items()):

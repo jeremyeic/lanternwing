@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Lanternwing">
-<meta name="build" content="20261229-1103-7c6937df">
+<meta name="build" content="20261230-0221-86823e74">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -62,6 +62,8 @@ input{width:100%;min-height:46px;border-radius:12px;border:1.5px solid var(--lin
 @media (min-width:900px){.col{max-width:940px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;column-gap:14px}}
 @media (min-width:760px) and (min-height:900px) and (orientation:portrait){#deck{max-width:760px}}
 @media (orientation:landscape) and (max-height:500px){#g{--dw:min(50%,420px);--dr:max(8px,var(--sar))}#deck{position:absolute;right:var(--dr);bottom:max(8px,calc(var(--sab) - 8px));width:var(--dw);max-width:none;border-radius:18px;padding:6px 8px}#top{width:calc(100% - var(--dw) - var(--dr) - 4px);padding:6px 6px 6px max(12px,var(--sal))}.in-game #top:before{right:-120%}#sky{padding:0 calc(var(--dw) + var(--dr) + 8px) 8px max(12px,var(--sal))}.gauges{margin-bottom:5px}.sts{gap:4px}.st{min-height:44px;padding:3px 7px;row-gap:1px}.st-h{flex-direction:row;align-items:center;justify-content:space-between}.sh{font-size:13px}.sn{font-size:11.5px}.die,.hole,.gone{width:25px;height:25px;border-radius:7px}.wide .die,.wide .hole{width:24px;height:24px}.hand{margin-top:5px;min-height:58px}.mine .die,.mine .gone{width:44px;height:44px;border-radius:11px}.theirs .die,.theirs .gone{width:16px;height:16px;border-radius:5px}.hr .btn{min-height:44px;padding:4px 10px;min-width:96px}.btn.big{min-height:46px}.bells{gap:3px}.bells i{width:7px;height:11px}.wind{font-size:12px;gap:4px}.drift i{width:8px}.tag{margin-bottom:24px}.les{padding:7px 11px;font-size:14px}.les .btn{min-height:44px;padding:4px 14px}h1{margin-top:0}#home,.scrim{padding-left:max(16px,var(--sal));padding-right:max(16px,var(--sar))}}
+/* Report a problem: a small link under Lessons and Guide on the home screen */
+.rp{margin:2px 0 0;text-align:center}.rp .tx{text-decoration:underline;color:var(--dim);font-size:15px;padding:0 8px}
 
 </style>
 </head>
@@ -1119,6 +1121,198 @@ const SYNC = (() => {
 })();
 /*@@SYNC-END@@*/
 /*@@NET-END@@*/
+/*@@REPORT-BEGIN@@*/
+// Report a problem: the sheet behind "Report a problem" in every game's menus (games-ios docs/LAYOUT.md section 7).
+// Master copy: games-ios/report/report.js, copied into each game between its REPORT-BEGIN and REPORT-END markers by
+// games-ios/tools/report_copy.py (--check). It needs nothing from the game to load, and runs in no ?applist / ?appdelete page.
+//   REPORT.setup({game, state, name, build})  once, early. game: the app's id for the game ('saltmarket', 'eaves', ...);
+//       state(): what someone fixing it needs to see the problem happen: the open game's record (options, seats, names,
+//       moves or log), the prefs, which screen or sheet is open; null at home. name(): the player's own name, if known.
+//       build: optional (the page's version is found by itself: <meta name=build>, or sw.js; in the app also the copied commit).
+//   REPORT.open()  shows the sheet. Close the game's own menu first: in the app the picture is of the screen behind it.
+// Websites: a report waits in localStorage ('report.queue.v1') until the relay has it, and goes again on load and when
+// the device is back online. App: it goes to the app (op 'report'), which adds the picture and its own details and keeps
+// it until it is sent. Errors are noted from the moment this block runs (the last 30), for the report.
+const REPORT = (() => {
+  const RELAY = (typeof self !== 'undefined' && self.__RELAY) || 'https://game-relay.jeremyeichhorn.workers.dev';
+  const QK = 'report.queue.v1', MAXQ = 6, MAXSHOT = 600000, MAXSTATE = 280000;
+  // Never in a report, at any depth of state(): what lets a device claim a seat or send the players alerts.
+  const SECRET = new Set(['nonce', 'nonces', 'alertIds', 'alertId', 'alertTopic', 'pushToken', 'deviceToken']);
+  const cfg = { game: '', build: '', state: null, name: null }, errs = [];
+  const hidden = /[?&](applist|appdelete)=/.test(location.search);
+  const app = () => { try { return (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.app) || null; } catch (_) { return null; } };
+  const str = v => { try { return v && v.stack ? String(v.stack) : typeof v === 'object' ? JSON.stringify(v) : String(v); } catch (_) { return String(v); } };
+  const note = (kind, m) => { errs.push(new Date().toISOString().slice(11, 19) + ' ' + kind + ': ' + String(m).slice(0, 560)); if (errs.length > 30) errs.shift(); };
+  addEventListener('error', e => {
+    if (e.target && e.target !== window && e.target.tagName) return note('load', e.target.tagName.toLowerCase() + ' ' + (e.target.src || e.target.href || ''));
+    note('error', (e.message || 'error') + (e.filename ? ' @' + e.filename.split('/').pop() + ':' + e.lineno + ':' + e.colno : '') + (e.error && e.error.stack ? ' | ' + String(e.error.stack).split('\n').slice(0, 4).join(' | ') : ''));
+  }, true);
+  addEventListener('unhandledrejection', e => note('promise', str(e.reason)));
+  for (const k of ['error', 'warn']) {
+    const f = console[k];
+    console[k] = function (...a) { try { note('console.' + k, a.map(str).join(' ')); } catch (_) {} return f.apply(this, a); };
+  }
+
+  let ver = null;
+  const version = async () => {
+    if (cfg.build) return cfg.build;
+    if (ver !== null) return ver;
+    const m = document.querySelector('meta[name=build]');
+    ver = m && !/@@/.test(m.content) ? m.content : '';
+    if (!ver) try { const c = /CACHE\s*=\s*'([^']+)'/.exec(await (await fetch('sw.js', { cache: 'no-store' })).text()); if (c) ver = c[1]; } catch (_) {}
+    const c = document.querySelector('meta[name=app-copy]'); if (c) ver = (ver ? ver + ' ' : '') + 'app copy ' + c.content;
+    return ver;
+  };
+  const device = () => ({ w: innerWidth, h: innerHeight, dpr: devicePixelRatio, screen: [screen.width, screen.height], ua: navigator.userAgent, lang: navigator.language,
+    online: navigator.onLine, standalone: !!(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)),
+    corner: window.__sbox || null, audio: window.__appAudio || null, body: document.body ? String(document.body.className).slice(0, 200) : '', time: new Date().toString() });
+  const stateNow = () => {
+    if (!cfg.state) return null;
+    try { const s = JSON.stringify(cfg.state(), (k, v) => SECRET.has(k) ? undefined : v); return s === undefined ? null : s.length > MAXSTATE ? { cut: s.length, start: s.slice(0, MAXSTATE) } : JSON.parse(s); }
+    catch (e) { return { error: str(e).slice(0, 400) }; }
+  };
+  const nameNow = () => { try { return String((cfg.name && cfg.name()) || (window.__appPlayer && window.__appPlayer.name) || '').slice(0, 24); } catch (_) { return ''; } };
+
+  // ---- the websites' queue ----
+  const load = () => { try { const q = JSON.parse(localStorage.getItem(QK) || '[]'); return Array.isArray(q) ? q : []; } catch (_) { return []; } };
+  const save = q => {
+    for (;;) {
+      try { if (q.length) localStorage.setItem(QK, JSON.stringify(q)); else localStorage.removeItem(QK); return true; }
+      catch (_) { const i = q.findIndex(r => r.shot); if (i < 0) return false; q[i].shot = ''; q[i].text += ' [the picture was too big to keep on this device]'; }
+    }
+  };
+  // Only a 2xx means the relay has it. A 400 (not a report) or a 413 with no picture left never will be: dropped.
+  // Anything else (no internet, a refusal from an older relay, too many, a fault) keeps it for the next try.
+  const took = new Set(), refused = new Set();
+  let running = null;
+  async function sendAll() {
+    for (;;) {
+      const q = load().filter(r => !(r.at < Date.now() - 30 * 86400e3)); if (!q.length) { save(q); break; }
+      let res; try { res = await fetch(RELAY + '/report', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(q[0]) }); } catch (_) { break; }
+      if (res.status === 413 && q[0].shot) { q[0].shot = ''; q[0].text += ' [the picture was too big to send]'; save(q); continue; }
+      if (res.ok) took.add(q[0].qid); else if (res.status === 400 || res.status === 413) refused.add(q[0].qid); else break;
+      q.shift(); save(q);
+    }
+  }
+  function flush() {
+    if (hidden || app()) return Promise.resolve();
+    if (!running) running = sendAll().finally(() => { running = null; });
+    return running;
+  }
+  if (!hidden) { addEventListener('online', () => flush()); setTimeout(flush, 4000); }
+
+  // ---- a picture the player picks (websites) ----
+  const shrink = file => new Promise(res => {
+    const u = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      let k = Math.min(1, 1280 / Math.max(im.naturalWidth, im.naturalHeight)), q = 0.72, d = '';
+      for (let i = 0; i < 6; i++) {
+        const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); d = c.toDataURL('image/jpeg', q);
+        if (d.length <= MAXSHOT) break;
+        k *= 0.8; q = Math.max(0.45, q - 0.08);
+      }
+      URL.revokeObjectURL(u); res(d.length <= MAXSHOT ? d : '');
+    };
+    im.onerror = () => { URL.revokeObjectURL(u); res(''); };
+    im.src = u;
+  });
+
+  // ---- the sheet ----
+  let host = null;
+  const CSS = `:host{all:initial}*{box-sizing:border-box}
+.dim{position:fixed;inset:0;display:flex;justify-content:center;align-items:flex-start;overflow:auto;pointer-events:auto;
+ padding:max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right), calc(var(--sbox-r, 0px) + 8px)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left), calc(var(--sbox-l, 0px) + 8px));
+ font:16px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#f1efe8;-webkit-text-size-adjust:100%}
+.card{width:100%;max-width:520px;background:#1f2329;border:1px solid #ffffff1f;border-radius:18px;padding:16px 16px 14px;box-shadow:0 12px 40px #000a;pointer-events:auto}
+.top{display:flex;align-items:center;gap:8px;margin:-4px -4px 10px}.top h2{flex:1;margin:0;text-align:center;font-size:18px;font-weight:700;line-height:1.2}.top button{min-width:84px;padding:6px 12px}p{margin:0 0 10px;color:#c5c9cf;font-size:14.5px}
+textarea{width:100%;min-height:118px;resize:vertical;border-radius:12px;border:1px solid #ffffff2e;background:#12151a;color:#f6f4ee;font:inherit;padding:10px 12px;outline:none}
+textarea:focus{border-color:#7fb0ff}
+label{display:flex;gap:10px;align-items:flex-start;margin:10px 0 0;font-size:15px;cursor:pointer}label small{display:block;color:#9aa1aa;font-size:13px}
+input[type=checkbox]{width:22px;height:22px;margin:0;flex:none;accent-color:#5b9cff}
+.pic{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}.pic img{max-width:84px;max-height:84px;border-radius:8px;border:1px solid #ffffff2e}.pic button{min-height:44px;padding:6px 14px;font-size:15px;font-weight:500}
+button{font:inherit;font-weight:600;border-radius:12px;border:1px solid #ffffff2e;background:#2c323b;color:#f1efe8;min-height:46px;padding:8px 16px;cursor:pointer}
+button.main{background:#4b8df8;border-color:#7fb0ff;color:#fff}button:disabled{opacity:.5}
+.dim.short{padding-top:8px;padding-bottom:8px}.dim.short .intro{display:none}.dim.short textarea{min-height:76px}.dim.short .card{padding-top:12px}
+.say{min-height:20px;margin-top:10px;font-size:14px;color:#b8e3b0}.say:empty{min-height:0;margin:0}.say.no{color:#ffc29a}`;
+  const esc = e => { if (e.key === 'Escape' && host) { e.stopPropagation(); e.preventDefault(); close(); } };
+  // with the on-screen keyboard up, the sheet keeps to the part of the screen still showing, and grows shorter
+  const fit = () => {
+    const vv = window.visualViewport, d = host && host.shadowRoot && host.shadowRoot.querySelector('.dim'); if (!vv || !d) return;
+    const kb = innerHeight - vv.height > 80;
+    d.style.top = kb ? vv.offsetTop + 'px' : ''; d.style.height = kb ? vv.height + 'px' : ''; d.style.bottom = kb ? 'auto' : '';
+    d.classList.toggle('short', kb || innerHeight < 560);
+  };
+  const vvOn = on => { const vv = window.visualViewport; if (!vv) return; for (const t of ['resize', 'scroll']) vv[on ? 'addEventListener' : 'removeEventListener'](t, fit); };
+  const close = () => { if (host) { host.remove(); host = null; removeEventListener('keydown', esc, true); vvOn(false); } };
+
+  async function open(opts = {}) {
+    if (hidden || host) return;
+    const a = app();
+    host = document.createElement('div'); host.id = 'report-sheet';
+    host.style.cssText = 'position:fixed;inset:0;z-index:2147483000;pointer-events:none;background:rgba(0,0,0,.6)';
+    // what happens in the sheet stays in the sheet: the game's own keys and touches don't see it
+    for (const t of ['keydown', 'keyup', 'keypress', 'touchstart', 'touchmove', 'touchend', 'pointerdown', 'pointermove', 'pointerup', 'mousedown', 'mouseup', 'click', 'wheel', 'contextmenu'])
+      host.addEventListener(t, e => e.stopPropagation());
+    let thumb = null;
+    if (a) {   // the app takes the picture before the sheet is drawn
+      await new Promise(r => setTimeout(r, opts.wait == null ? 320 : opts.wait));
+      thumb = await new Promise(res => { const t = setTimeout(() => res(null), 2000); window.__reportSnapped = d => { clearTimeout(t); res(d || null); }; try { a.postMessage({ op: 'snap' }); } catch (_) { clearTimeout(t); res(null); } });
+    }
+    if (!host) return;
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = `<style>${CSS}</style><div class="dim"><div class="card" role="dialog" aria-label="Report a problem">
+<div class="top"><button class="no" type="button">Cancel</button><h2>Report a problem</h2><button class="main go" type="button" disabled>Send</button></div>
+<p class="intro">Say what happened, and what you expected to happen. It goes to the people making these games.</p>
+<textarea maxlength="4000" placeholder="What went wrong?"></textarea>
+${cfg.state ? '<label><input type="checkbox" class="st" checked><span>Include this game<small>Its moves, names and settings</small></span></label>' : ''}
+${a ? (thumb ? `<label class="pic"><input type="checkbox" class="sh" checked><img alt="" src="${thumb}"><span>Include this picture of the screen</span></label>` : '')
+    : '<div class="pic"><button class="add" type="button">Add a screenshot…</button><img alt="" hidden><button class="rm" type="button" hidden>Remove</button><input type="file" accept="image/*" hidden></div>'}
+<div class="say" aria-live="polite"></div></div></div>`;
+    document.body.appendChild(host); vvOn(true); fit();
+    const $ = s => root.querySelector(s), ta = $('textarea'), go = $('.go'), say = $('.say');
+    let pic = '';
+    const ready = () => { go.disabled = !(ta.value.trim() || pic); };
+    ta.addEventListener('input', ready);
+    $('.no').addEventListener('click', close);
+    addEventListener('keydown', esc, true);
+    if (!a) {
+      const f = $('input[type=file]'), im = $('.pic img'), rm = $('.rm'), add = $('.add');
+      add.addEventListener('click', () => f.click());
+      f.addEventListener('change', async () => {
+        if (!f.files[0]) return;
+        add.disabled = true; pic = await shrink(f.files[0]); add.disabled = false; f.value = '';
+        im.hidden = rm.hidden = !pic; if (pic) im.src = pic; add.textContent = pic ? 'Change' : 'That picture could not be read: another…'; ready();
+      });
+      rm.addEventListener('click', () => { pic = ''; im.hidden = rm.hidden = true; add.textContent = 'Add a screenshot…'; ready(); });
+    }
+    go.addEventListener('click', async () => {
+      go.disabled = true; say.className = 'say'; say.textContent = 'Sending…';
+      const st = $('.st'), r = { v: 1, game: cfg.game, build: await version(), where: a ? 'app' : 'web', name: nameNow(), text: ta.value.trim(),
+        device: device(), state: st && !st.checked ? null : stateNow(), errors: errs.slice(), url: location.href.split('#')[0].slice(0, 400), shot: '' };
+      let sent = false;
+      if (a) {
+        const sh = $('.sh');
+        sent = await new Promise(res => { const t = setTimeout(() => res(false), 8000); window.__reportDone = o => { clearTimeout(t); res(o && o.sent === true ? true : o && o.refused ? null : false); }; try { a.postMessage({ op: 'report', report: r, shot: !!(sh && sh.checked) }); } catch (_) { clearTimeout(t); res(false); } });
+      } else {
+        r.shot = pic; r.qid = Math.random().toString(36).slice(2, 10); r.at = Date.now();
+        const q = load(); q.push(r); while (q.length > MAXQ) q.shift();
+        if (!save(q)) { say.className = 'say no'; say.textContent = 'This device has no room to keep it. Try again without the picture.'; go.disabled = false; return; }
+        await flush(); if (load().some(x => x.qid === r.qid)) await flush();     // a send already under way may have missed it
+        sent = took.has(r.qid) ? true : refused.has(r.qid) ? null : false;
+      }
+      say.className = sent ? 'say' : 'say no';
+      say.textContent = sent ? 'Sent. Thank you!' : sent === null ? 'It couldn’t be sent: the report was refused.' : 'Kept on this device: it goes as soon as there is internet.';
+      setTimeout(close, sent ? 1400 : 2600);
+    });
+    ready();
+    setTimeout(() => { try { ta.focus({ preventScroll: true }); } catch (_) {} }, 60);
+  }
+
+  return { setup: o => { Object.assign(cfg, o || {}); }, open, close, flush, errors: () => errs.slice(), isOpen: () => !!host };
+})();
+window.REPORT = REPORT;
+/*@@REPORT-END@@*/
 /*@@UI-BEGIN@@*/
 // ===== The computer crewmate. It only uses what its own seat can see: its dice, and everything on the board. =====
 // choose(S, level): 0 goes by feel, 1 and 2 imagine how the rest of the bell could go (2 for longer).
@@ -2434,6 +2628,16 @@ function hap(kind){ if(!prefs.haptic) return;
 let G=null, S=null, V=null, applied=0, myName=LS.get('name','');
 const ui = {home:true,sheet:null,sel:null,aim:null,open:-1,hseat:LS.get('seat','A'),toastQ:[],joining:null,invite:null,joinBox:false,nearBox:false,asTable:false,over:false,overSeen:null,quietUntil:0,quietCap:0,fresh:false};
 const quiet = () => Date.now()<ui.quietUntil;
+// Report a problem (games-ios docs/LAYOUT.md section 7): the open flight's saved record, how it is played, the screen and
+// sheet showing, the prefs and the logbook go with it. Only what this device keeps. Never this device's own alert id: sentA
+// says only whether one was sent. (The shared block drops the other player's alertIds itself.)
+REPORT.setup({game:'lanternwing',name:()=>myName,state:()=>{
+  const mode=!G?null:G.lesson?'lesson':G.ai?'computer':G.role==='local'?'one device':G.table?'table':NEAR.has(G.gid)?'nearby':'online';
+  let hash=null; try{ hash=S?P.stateHash(S):null; }catch(_){}
+  return {home:ui.home,mode,cur:G?G.gid:null,sheet:ui.sheet?Object.assign({},ui.sheet):null,
+    flight:S?{phase:S.phase,bell:S.bell,pos:S.pos,cur:S.cur,v:S.v,over:S.over||null}:null,hash,shown:V?V.v:null,playing,
+    hand:{sel:ui.sel,aim:ui.aim,open:ui.open},screen:{joinBox:ui.joinBox,nearBox:ui.nearBox,asTable:ui.asTable,joining:!!ui.joining,over:ui.over},
+    prefs,seat:ui.hseat,book,game:G?Object.assign({},G,{sentA:G.sentA?'set':G.sentA}):null,count:Object.keys(games).length}; }});
 
 // ---------- who is who ----------
 const isNet = () => !!(G&&G.role!=='local');
@@ -2599,7 +2803,7 @@ function homeHTML(){
   ${hb('astable','eye','Use this device as the table','Shows the boat to both of you, never your dice')}${ui.asTable?`<div class="pan" id="tablebox"><p>Lay it where you can both see it, then enter the game’s code.</p>${code}${ui.nearBox?nearby:''}</div>`:''}
   <div class="pan"><label for="myname">Your name</label><input id="myname" maxlength="8" value="${esc(myName)}" placeholder="Up to 8 letters" autocomplete="off"></div>
   ${list.length?`<div class="pan"><b>Your flights</b>${list.map(g=>`<div class="gl"><div><b>${esc(g.names.A)} and ${esc(g.names.B)}</b><small>${esc(g.sum||'')}<br>${g.ai?'Computer':g.role==='local'?'One device':(g.table?'Table, ':'')+(g.net.internet?NEAR.word(g.gid):g.net.sound?'Sound':'Not linked')}, code ${g.gid}</small></div>${btn('gopen','Open','','',`data-g="${g.gid}"`)}<button class="ib" data-act="gdel" data-g="${g.gid}" aria-label="Delete">${ic('trash')}</button></div>`).join('')}</div>`:''}
-  <div class="pair">${hb('lessons','bulb','Lessons')}${hb('guide','book','Guide')}</div></div></div>`; }
+  <div class="pair">${hb('lessons','bulb','Lessons')}${hb('guide','book','Guide')}</div><p class="rp"><button class="tx" data-act="report">Report a problem</button></p></div></div>`; }
 function nearListHTML(){ const l=NEAR.rooms; return l.length?l.map(r=>`<div class="gl"><div><b>${esc(r.label||'A flight')}</b><small>code ${esc(r.gid)}</small></div>${btn('nearjoin','Join','','',`data-g="${esc(r.gid)}"`)}</div>`).join(''):'<p>Looking… On the other device, open Lanternwing and tap <b>Host nearby</b>.</p>'; }
 
 // ---------- layers ----------
@@ -2609,7 +2813,7 @@ function renderLayer(){
   put('lbase',base); const s=ui.sheet, h=s?sheetHTML(s):''; if(last.lsheet!==h){ const o=$('#lsheet .sheet'), top=o&&layK===s?.k?o.scrollTop:0; put('lsheet',h); const n=$('#lsheet .sheet'); if(n) n.scrollTop=top; $('#lsheet').classList.toggle('still',!!top||layK===s?.k); } layK=s?s.k:'';
   const t=ui.toastQ[0], v=ui.invite; put('ltoast',v&&!ui.home?`<div class="toast"><div><b>New flight</b>${esc(v.name)} started another one.</div>${btn('invno','Not now')}${btn('invjoin','Join it','','main')}</div>`:t?`<div class="toast"><div><b>${t.t}</b>${t.p}</div><button class="ib" data-act="toastok" aria-label="OK">${ic('x')}</button></div>`:'');
   lessonRing(); }
-const box=(t,p,x='')=>`<div class="scrim mid"><div class="sheet"><h2>${t}</h2><p>${p}</p>${x}<div class="stack">${btn('joincancel','Cancel')}</div></div></div>`;
+const box=(t,p,x='')=>`<div class="scrim mid"><div class="sheet"><h2>${t}</h2><p>${p}</p>${x}<div class="stack">${btn('joincancel','Cancel')}${btn('report','Report a problem')}</div></div></div>`;
 function joinHTML(){ const K=LOOK[G.gid], near=NEAR.has(G.gid), st=`<p id="netst">${netLine()}</p>`;
   if(G.newer) return box('Update needed','This flight uses a route this copy doesn’t know. Close Lanternwing and open it again to update it.');
   return K&&!K.none?box(`Looking up ${G.gid}…`,'Reading the flight so far.'):box(`Waiting for ${G.gid}`,near?'Keep it open on the other device, close by.':'Check the code matches the other device, and keep the flight open there.',st); }
@@ -2631,7 +2835,7 @@ const SHEET={
   guide:()=>typeof GUIDE!=='undefined'?`<h2>Guide</h2><nav class="toc">${GUIDE.toc.map(t=>`<button data-act="jumpto" data-t="${t.id}">${t.title}</button>`).join('')}</nav><div class="guide">${GUIDE.html({route:G?G.route:prefs.route})}</div>`:'<h2>Guide</h2>',
   log:()=>`<h2>What happened</h2>${V.log.slice().reverse().map(l=>`<div class="lg"><i>${Math.min(E.bells(V),(l.n||0)+1)}</i><span>${l.w?`<b class="${l.w}">${nm(l.w)}</b> `:''}${esc(l.t)}</span></div>`).join('')}`,
   settings:()=>`<h2>Settings</h2>${tog('fx','Sound effects',appSays('fx')?'':APPOFF)}${tog('music','Music',appSays('music')?'':APPOFF)}${tog('haptic','Vibration')}${tog('fast','Faster animations')}${tog('sure','Check before placing','Shows what a die will do. A placed die stays placed.')}${tog('hide','Hide dice on a shared device','Tap to see yours on your turn')}<h3>Graphics</h3><div class="seg">${[['auto','Automatic'],['high','Best'],['low','Save battery']].map(([k,t])=>`<button data-act="gfx" data-q="${k}" class="${prefs.gfx===k?'on':''}">${t}</button>`).join('')}</div>${isTable()?'':alertsHTML()}`,
-  menu:()=>{ const net=isNet(); return `<h2>Lanternwing</h2>${net?`<p>Code <b class="code">${G.gid}</b>. ${isTable()?'This device is the table.':`You are ${nm(G.mySeat||'A')}, ${SIDE[G.mySeat||'A']}.`}</p><div class="stack">${btn('link','Connection')}${isTable()?'':watching()?btn('onephone','Take over both seats here'):G.oneSeat?btn('twophones','Back to two devices','','main'):btn('onephone','Switch to one device','Both seats here, the other device watches')}</div>`:!solo()?`<div class="stack">${btn('upgrade','Play on two devices')}${btn('players','Names')}</div>`:''}<div class="stack two">${btn('log','What happened')}${btn('guide','Guide')}${btn('settings','Settings')}${isTable()||G.lesson?'':btn('askagain','New flight')}</div><div class="stack">${btn('home',G.lesson?'Leave the lesson':'Home','','main')}</div>`; },
+  menu:()=>{ const net=isNet(); return `<h2>Lanternwing</h2>${net?`<p>Code <b class="code">${G.gid}</b>. ${isTable()?'This device is the table.':`You are ${nm(G.mySeat||'A')}, ${SIDE[G.mySeat||'A']}.`}</p><div class="stack">${btn('link','Connection')}${isTable()?'':watching()?btn('onephone','Take over both seats here'):G.oneSeat?btn('twophones','Back to two devices','','main'):btn('onephone','Switch to one device','Both seats here, the other device watches')}</div>`:!solo()?`<div class="stack">${btn('upgrade','Play on two devices')}${btn('players','Names')}</div>`:''}<div class="stack two">${btn('log','What happened')}${btn('guide','Guide')}${btn('settings','Settings')}${isTable()||G.lesson?'':btn('askagain','New flight')}</div><div class="stack">${btn('report','Report a problem')}${btn('home',G.lesson?'Leave the lesson':'Home','','main')}</div>`; },
   players:()=>`<h2>Who’s flying?</h2><label for="rnA">Helm</label><input id="rnA" maxlength="8" value="${esc(G.names.A)}"><label for="rnB">Spark</label><input id="rnB" maxlength="8" value="${esc(G.names.B)}"><div class="stack">${btn('rename','Save','','main')}</div>`,
   link:()=>{ if(!isNet()) return SHEET.upgrade(); const near=NEAR.has(G.gid); return `<h2>Connection</h2><p>Game code <b class="code big">${G.gid}</b></p>${G.role==='host'&&!G.joined?`<div class="box">On the other device open Lanternwing and tap <b>${near?'Join nearby':G.net.internet?'Join online':'By sound, then Join'}</b>.</div>`:''}<div class="set"><span>${near?'Nearby':'Internet'}<small id="netst">${netLine()}</small></span>${near?'':sw(G.net.internet,'tnet','Internet')}</div>${SYNC.modeRow()}${isTable()?'':alertsHTML()}${SND.available()&&!isTable()?`<div class="set"><span>Sound<small>Chirps between devices held close</small></span>${sw(G.net.sound,'tsnd','Sound')}</div>`:''}<div class="set"><span>Game check<small>Move ${G.moves.length}. Both devices should match.</small></span><b class="code" id="shash">${P.stateHash(S)}</b></div><div class="stack">${btn('resend','Resend everything')}</div>`; },
   upgrade:()=>{ const s=ui.upSeat||'A', via=ui.upVia||(NEAR.on?'nearby':'internet'), v=(k,t)=>`<button data-act="upvia" data-v="${k}" class="${via===k?'on':''}">${t}</button>`; return `<h2>Play on two devices</h2><p>The other device catches up on every move so far.</p><h3>Who is holding this one?</h3><div class="seg">${['A','B'].map(w=>`<button data-act="upseat" data-s="${w}" class="${s===w?'on':''}">${nm(w)}, ${SIDE[w]}</button>`).join('')}</div><h3>Connect by</h3><div class="seg">${NEAR.on?v('nearby','Nearby'):''}${v('internet','Internet')}${SND.available()?v('sound','Sound'):''}</div><div class="stack">${btn('upgo','Start hosting','','main')}</div>`; },
@@ -2737,7 +2941,7 @@ const DO={close:closeSheet,toastok:()=>{ ui.toastQ.shift(); nextToast(); },confi
   swap:d=>{ if(!live()||S.phase!=='play') return; if(ui.sel==null){ toast('Pick one of your dice to swap'); return; } const a={t:'swap',d:ui.sel,i:+d.i}, no=why(a); if(no){ snd('no'); toast(no); return; } pick(a); },
   placeit:()=>{ if(ui.aim) act(ui.aim); },showover:()=>{ ui.over=true; ui.overSeen=null; renderLayer(); },closeover:()=>{ ui.over=false; ui.overSeen=G.gid; renderLayer(); },
   again:d=>newFlight({route:d.r,swap:!!d.swap}),askagain:()=>{ ui.pending=()=>newFlight({swap:true}); openSheet({k:'confirm',title:'Start a new flight?',text:'Same route and crew, seats swapped. This one stays in your list.',ok:'Start'}); },
-  home:goHome,apphome:()=>NEAR.home(),hseat:d=>{ ui.hseat=d.s; LS.set('seat',d.s); snd('tap'); saveName(); render(); },route:d=>{ prefs.route=d.r; savePrefs(); closeSheet(); render(); },
+  home:goHome,apphome:()=>NEAR.home(),report:()=>{ if(ui.sheet) closeSheet(); REPORT.open(); },hseat:d=>{ ui.hseat=d.s; LS.set('seat',d.s); snd('tap'); saveName(); render(); },route:d=>{ prefs.route=d.r; savePrefs(); closeSheet(); render(); },
   solo:d=>{ prefs.lvl=+d.l; savePrefs(); localGame(+d.l); },local:()=>localGame(null),lesson:d=>startLesson(+d.n),lesnext:()=>{ const s=lstep(); if(!s||s.want||G.lesson.go) return; G.lesson.q=(s.reply||[]).slice(); G.lesson.go=true; snd('tap'); lessonTick(); },lesend:()=>{ prefs.seen.lesson=1; savePrefs(); const n=G.lesson.n+1; if(LSN[n]) startLesson(n); else goHome(); },
   hostnet:()=>hostGame('internet'),hostnear:()=>hostGame('nearby'),hostsnd:()=>soundOn().then(ok=>ok&&hostGame('sound')),joinsnd:()=>soundOn().then(ok=>{ if(ok){ ui.joining=true; openSheet({k:'listen'}); } }),joinsndcancel:()=>{ ui.joining=null; SND.stop(); SX.hold(false); closeSheet(); },
   joinnet:()=>{ saveName(); if(ui.nearBox) NEAR.browse(null); ui.nearBox=ui.asTable=false; ui.joinBox=!ui.joinBox; render(); const e=$('#jcode'); if(e) e.focus(); },joinnear:()=>{ saveName(); ui.asTable=ui.joinBox=false; browse(); render(); },nearjoin:d=>{ saveName(); if(/^[0-9a-z]{5}$/.test(d.g)) joinCode(d.g,true); },

@@ -42,6 +42,16 @@ function hap(kind){ if(!prefs.haptic) return;
 let G=null, S=null, V=null, applied=0, myName=LS.get('name','');
 const ui = {home:true,sheet:null,sel:null,aim:null,open:-1,hseat:LS.get('seat','A'),toastQ:[],joining:null,invite:null,joinBox:false,nearBox:false,asTable:false,over:false,overSeen:null,quietUntil:0,quietCap:0,fresh:false};
 const quiet = () => Date.now()<ui.quietUntil;
+// Report a problem (games-ios docs/LAYOUT.md section 7): the open flight's saved record, how it is played, the screen and
+// sheet showing, the prefs and the logbook go with it. Only what this device keeps. Never this device's own alert id: sentA
+// says only whether one was sent. (The shared block drops the other player's alertIds itself.)
+REPORT.setup({game:'lanternwing',name:()=>myName,state:()=>{
+  const mode=!G?null:G.lesson?'lesson':G.ai?'computer':G.role==='local'?'one device':G.table?'table':NEAR.has(G.gid)?'nearby':'online';
+  let hash=null; try{ hash=S?P.stateHash(S):null; }catch(_){}
+  return {home:ui.home,mode,cur:G?G.gid:null,sheet:ui.sheet?Object.assign({},ui.sheet):null,
+    flight:S?{phase:S.phase,bell:S.bell,pos:S.pos,cur:S.cur,v:S.v,over:S.over||null}:null,hash,shown:V?V.v:null,playing,
+    hand:{sel:ui.sel,aim:ui.aim,open:ui.open},screen:{joinBox:ui.joinBox,nearBox:ui.nearBox,asTable:ui.asTable,joining:!!ui.joining,over:ui.over},
+    prefs,seat:ui.hseat,book,game:G?Object.assign({},G,{sentA:G.sentA?'set':G.sentA}):null,count:Object.keys(games).length}; }});
 
 // ---------- who is who ----------
 const isNet = () => !!(G&&G.role!=='local');
