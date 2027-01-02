@@ -49,7 +49,13 @@ const WORLD = (() => {
     PASSING.forEach(k => { R[k] = 0; }); release();
   }
   const release = () => { const p = plays; plays = []; p.forEach(f => f()); };
-  const wake = ms => { busyUntil = Math.max(busyUntil, now() + ms); };
+  // To spare the battery: what the players do and the view always move at full speed, but water, wind and the bobbing boats alone are drawn 30 times a second, 20 when nobody has touched
+  // the screen for a moment and 15 after 20 seconds (PACE: ms without a touch or a change, ms between pictures), 10 behind a menu. After NAPAT the picture rests. Any touch, key or change
+  // wakes it. In between the page sleeps on a timer. nap: that timer, or -1 at rest, where nothing runs at all; due: it has run out
+  const PACE = [[20000, 66], [4000, 50], [0, 33]], NAPAT = 60000; let lively = 0, nap = 0, due = false, drawnAt = 0, covered = () => false;
+  const unnap = () => { if (nap) { clearTimeout(nap); nap = 0; raf = requestAnimationFrame(frame); } }, touched = () => { const far = now() - lively > PACE[1][0]; lively = now(); if (far) unnap(); };
+  const wake = ms => { busyUntil = Math.max(busyUntil, now() + ms); lively = now(); unnap(); }, acting = () => now() < busyUntil || tw.size > 0;
+  const every = () => { const calm = now() - lively, c = covered(); return still || calm > (c ? NAPAT / 6 : NAPAT) ? 0 : c ? 100 : PACE.find(p => calm >= p[0] || !p[0])[1]; };      // 0: rest
   function wait(ms){                                                                  // settles by the clock too, so a stopped picture never holds the page up
     if (!live()) return Promise.resolve(); if (still) ms = Math.min(ms, 220);
     return new Promise(res => { let id = 0; const f = () => { clearTimeout(id); plays = plays.filter(x => x !== f); res(); }; id = setTimeout(f, ms); plays.push(f); });
@@ -479,7 +485,7 @@ const WORLD = (() => {
       if (spill && s < .5) { sx = lerp(sx, Math.cos(a) * (1.5 + i * .25), spill); sz = lerp(sz, Math.sin(a) * 1.9 + .6, spill); sy = lerp(sy, .05 - p.y + Math.sin(t * 1.4 + i) * .03, spill) + Math.sin(spill * Math.PI) * .8; rz = lerp(rz, 1.3, spill); }
       put(X.sack, i, sx, sy, sz, 0, i * 1.3, rz, show * (1 - .05 * s)); put(X.strap, i, sx, sy, sz, 0, .12 * i, 0, show * (s > .01 ? lerp(1.7, 1, s) : 0)); }
     const up = sm(.72, .95, R.over), hail = up * j; for (let i = 0; i < 2; i++) { const s = i ? 1 : -1; put(X.crew, i, lerp(s * .24, s * .42, up), lerp(.66, 1.62, up) + hail * Math.abs(Math.sin(t * (ok ? 5 : 2.6) + i)) * (ok ? .1 : .03), lerp(.27, -.62, up), 0, lerp(0, Math.PI * .9 + s * .3, up) + (1 - up) * .06 * Math.sin(t * .8 + i * 2), hail * Math.sin(t * 3 + i) * .12, lerp(1, 1.18, up)); }
-    const air = (1 - h) * (1 - sm(.3, .5, R.over)), sa = air * (17 + 16 * R.spinA + 14 * R.surge), sb = air * (17 + 16 * R.spinB + 14 * R.surge); if (still) { spinA = .5; spinB = .9; } else { spinA += sa * dt; spinB += sb * dt; } if (spinA > 1e4) spinA -= 1e4; if (spinB > 1e4) spinB -= 1e4;
+    const air = (1 - h) * (1 - sm(.3, .5, R.over)), sa = air * (17 + 16 * R.spinA + 14 * R.surge), sb = air * (17 + 16 * R.spinB + 14 * R.surge); if (still) { spinA = .5; spinB = .9; } else { const d = Math.min(dt, .08); spinA += sa * d; spinB += sb * d; } if (spinA > 1e4) spinA -= 1e4; if (spinB > 1e4) spinB -= 1e4;
     put(X.prop, 0, -.98, 1.68, -1.37, 0, 0, spinA, 1); put(X.prop, 1, .98, 1.68, -1.37, 0, 0, -spinB, 1); X.disc.forEach((d, i) => { d.material.uniforms.k.value = air * (.75 + .9 * (i ? R.spinB : R.spinA) + .3 * R.surge); d.material.uniforms.a.value = (i ? -spinB : spinA) * .13; d.visible = air > .02; });
     [X.float, X.sack, X.strap, X.crew, X.prop].forEach(o => { o.instanceMatrix.needsUpdate = true; }); X.rope.visible = h > .97;
     // fishing boats
@@ -500,19 +506,23 @@ const WORLD = (() => {
     const wd = Math.sin(t * .21) * .1 * j, dir = X.windDir || 1; uni.uWind.value.set(dir * (.62 + .22 * R.gusty + .5 * R.gust + wd), dir); if (!still) runW = (runW + dt * (.075 + .05 * R.gusty + .5 * R.gust + .22 * R.surge)) % 1000; const wu = X.wind.material.uniforms; wu.uRun.value = still ? .35 : runW; wu.uBase.value = zAt(R.r); wu.uFast.value = R.surge; X.wind.visible = h < .95;
     X.mist.material.uniforms.uFrom.value = zAt(Math.min(5, R.r + R.look)) - 2.4; X.mist.material.uniforms.uK.value = R.fog * (1 - h); X.mist.visible = R.fog * (1 - h) > .02; X.beam.visible = R.beam > .01; X.beam.material.uniforms.k.value = R.beam; X.beam.material.uniforms.a.value.set(lx, ly, lz);
     scene.updateMatrixWorld(); if (q > 0) for (const [o, m] of pairs) { m.visible = o.visible && !(o === X.rope); m.matrixWorld.copy(o.matrixWorld); const e = m.matrixWorld.elements; e[1] = -e[1]; e[5] = -e[5]; e[9] = -e[9]; e[13] = -e[13]; if (m.isInstancedMesh) m.count = o.count; } else for (const [, m] of pairs) m.visible = false;
-    if (onMove) { const s = [c.x, c.y, c.z, c.f, c.cx, c.cy].map(v => v.toFixed(3)).join(); if (s !== X.seen) { X.seen = s; try { onMove(); } catch (_) {} } }
+    if (onMove) { const s = [c.x, c.y, c.z, c.f, c.cx, c.cy].map(v => v.toFixed(3)).join(); if (s !== X.seen || now() - X.told > 250) { X.seen = s; X.told = now(); try { onMove(); } catch (_) {} } }
   }
 
   // ---------- loop ----------
   let judged = 0, sum = 0, skip = 20, drawn = 0, hot = 0;
-  function start(){ if (!live() || raf) return; last = 0; skip = 20; sum = judged = 0; raf = requestAnimationFrame(frame); }
-  function stop(){ if (raf) cancelAnimationFrame(raf); raf = 0; }
-  function frame(t){
-    raf = 0; if (!live()) return; raf = requestAnimationFrame(frame);
+  function start(){ if (!live() || raf) return; clearTimeout(nap); nap = 0; last = 0; skip = 20; sum = judged = 0; lively = now(); raf = requestAnimationFrame(frame); }
+  function stop(){ if (raf) cancelAnimationFrame(raf); clearTimeout(nap); raf = nap = 0; }
+  function frame(t){ raf = 0; if (!live()) return; picture(t); next(); }
+  function next(){                                                                    // when to draw again: at the next frame, after a nap, or not before something happens
+    if (raf || nap) return; if (dirty || acting()) { raf = requestAnimationFrame(frame); return; }
+    const e = every(); if (e) nap = setTimeout(() => { nap = 0; due = true; raf = requestAnimationFrame(frame); }, Math.max(0, e - 5 - (performance.now() - drawnAt)));
+    else nap = !still && now() - lively < NAPAT ? setTimeout(() => { nap = 0; next(); }, 1000) : -1;      // at rest only because of a menu: look now and then whether it has gone
+  }
+  function picture(t){
     const gap = t - last; if (last && gap < 12) return;                               // 60 a second is plenty on a 120 Hz screen
-    const n = now(), act = n < busyUntil || tw.size > 0; if (still && !act && !dirty) { last = t; return; }
-    if (level === 'auto' && !act && last && gap < 30) return;                         // half rate while nothing happens, to spare the battery
-    const dt = last ? Math.min(.05, gap / 1000) : .016; judge(gap, act); last = t; draw(dt); dirty = false;
+    const act = acting(), e = every(); if (!act && !dirty && (!e || !due && last && gap < e - 4)) return; due = false; drawnAt = performance.now();
+    const dt = !last || !act && gap > 250 ? .016 : Math.min(act ? .05 : .12, gap / 1000); judge(gap, act); last = t; dirty = false; draw(dt);
   }
   let dirty = true;
   function judge(gap, act){                                                           // only ever lowers, and only from steady running
@@ -526,7 +536,7 @@ const WORLD = (() => {
   // ---------- what the page calls ----------
   function init(cv, o = {}){
     if (ready || lost) { if ('still' in o) setStill(o.still); if (o.gfx) gfx(o.gfx); return ready; }
-    canvas = cv || document.getElementById('world'); still = !!o.still; onMove = o.onMove || null; level = o.gfx || 'auto'; T = self.THREE; measure(); if (!T || !canvas) return false;
+    canvas = cv || document.getElementById('world'); still = !!o.still; onMove = o.onMove || null; covered = o.covered || covered; level = o.gfx || 'auto'; T = self.THREE; measure(); if (!T || !canvas) return false;
     try { gl = new T.WebGLRenderer({canvas, antialias: true, alpha: false, stencil: false, powerPreference: 'high-performance'}); } catch (_) { gl = null; return false; }
     try {
       gl.toneMapping = T.ACESFilmicToneMapping; gl.toneMappingExposure = 1.22; gl.setClearColor(0x0b1026, 1); gl.info.autoReset = true; scene = new T.Scene(); cam = new T.Camera(); cam.matrixAutoUpdate = true; M4 = new T.Matrix4(); V3 = new T.Vector3(); Q4 = new T.Quaternion(); E3 = new T.Euler(); S3 = new T.Vector3(); makeUniforms();
@@ -536,6 +546,7 @@ const WORLD = (() => {
     } catch (e) { console.warn('WORLD', e); try { gl.dispose(); } catch (_) {} gl = null; return false; }
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; stop(); settle(); });
     canvas.addEventListener('webglcontextrestored', () => { lost = false; dirty = true; setQ(q); start(); });
+    for (const e of ['pointerdown', 'pointermove', 'keydown', 'wheel']) self.addEventListener(e, touched, {passive: true, capture: true});
     document.addEventListener('visibilitychange', () => { if (document.hidden) { stop(); settle(); } else { dirty = true; start(); } });
     ready = true; setQ(level === 'low' ? 0 : 2); apply(D, true); start(); return true;
   }
@@ -592,8 +603,9 @@ const WORLD = (() => {
   }
   function rush(){ if (!ready) return; settle(); parts.length = 0; rings.forEach(r => { r.a = 0; }); dirty = true; }
   const go = (v, ms) => { if (!ready) { R.hm = v; return Promise.resolve(); } to('hm', v, ms, ease.lin); dirty = true; return ms > 0 && !still ? wait(ms) : Promise.resolve(); };
-  return {init, gfx, resize, pause, sync, play, rush, home: (ms = 0) => go(1, ms), board: (ms = 0) => go(0, ms), reachAt,
+  const stirs = f => (...a) => { const r = f(...a); if (dirty) wake(0); return r; };  // what a call changed is drawn at once, also when the picture was at rest
+  return {init, gfx, resize, pause, sync: stirs(sync), play: stirs(play), rush: stirs(rush), home: stirs((ms = 0) => go(1, ms)), board: stirs((ms = 0) => go(0, ms)), reachAt,
     // extras, all optional: the free part of the page to frame the channel in (or null for the usual), reduced motion on or off later, the signal colours
-    frame(a){ area = a && a.w > 40 && a.h > 40 ? {x: +a.x || 0, y: +a.y || 0, w: +a.w, h: +a.h} : null; dirty = true; wake(200); }, still: setStill, SIGC, get ok(){ return ready && !lost; }, get quality(){ return ['low', 'mid', 'high'][q]; },
-    _t: {R, get D(){ return D; }, tw, boats, parts, get plays(){ return plays.length; }, get drawn(){ return drawn; }, get err(){ return X.err; }, get gl(){ return gl; }, info: () => gl && {calls: gl.info.render.calls, tris: gl.info.render.triangles, geos: gl.info.memory.geometries, tex: gl.info.memory.textures, progs: gl.info.programs.length}, step(dt = .016){ if (ready && !lost) draw(dt); }, setTime(t){ time = t; }, clock(t){ clock = t; }, view(v){ X.view = v; }}};
+    frame(a){ area = a && a.w > 40 && a.h > 40 ? {x: +a.x || 0, y: +a.y || 0, w: +a.w, h: +a.h} : null; dirty = true; wake(200); }, still: stirs(setStill), SIGC, get ok(){ return ready && !lost; }, get quality(){ return ['low', 'mid', 'high'][q]; },
+    _t: {R, get D(){ return D; }, tw, boats, parts, get plays(){ return plays.length; }, get drawn(){ return drawn; }, get err(){ return X.err; }, get gl(){ return gl; }, info: () => gl && {calls: gl.info.render.calls, tris: gl.info.render.triangles, geos: gl.info.memory.geometries, tex: gl.info.memory.textures, progs: gl.info.programs.length}, step(dt = .016){ if (ready && !lost) draw(dt); }, setTime(t){ time = t; }, age(ms){ lively = now() - ms; }, get time(){ return time; }, clock(t){ clock = t; }, view(v){ X.view = v; }}};
 })();
